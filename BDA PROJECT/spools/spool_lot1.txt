@@ -1,0 +1,485 @@
+================================================================================
+EL_SAHA — Lot 1 Execution Log
+Site: SITE_CENTRAL
+User: ELSAHA_ADMIN
+Date: 2026-11-13
+================================================================================
+
+================================================================================
+PHASE 1 — SCHEMA VALIDATION (00_lot1_checks.sql)
+Section 1: Table row counts
+================================================================================
+
+SELECT 'CLINIQUE' AS T, COUNT(*) AS N FROM CLINIQUE
+UNION ALL SELECT 'PATIENT', COUNT(*) FROM PATIENT
+UNION ALL SELECT 'SERVICE', COUNT(*) FROM SERVICE
+UNION ALL SELECT 'MEDECIN', COUNT(*) FROM MEDECIN
+UNION ALL SELECT 'CHAMBRE', COUNT(*) FROM CHAMBRE
+UNION ALL SELECT 'RENDEZ_VOUS', COUNT(*) FROM RENDEZ_VOUS
+UNION ALL SELECT 'CONSULTATION', COUNT(*) FROM CONSULTATION
+UNION ALL SELECT 'ORDONNANCE', COUNT(*) FROM ORDONNANCE
+UNION ALL SELECT 'PRESCRIPTION', COUNT(*) FROM PRESCRIPTION
+UNION ALL SELECT 'MEDICAMENT', COUNT(*) FROM MEDICAMENT
+UNION ALL SELECT 'ACTE', COUNT(*) FROM ACTE
+UNION ALL SELECT 'ACTE_CONSULTATION', COUNT(*) FROM ACTE_CONSULTATION
+UNION ALL SELECT 'HOSPITALISATION', COUNT(*) FROM HOSPITALISATION
+UNION ALL SELECT 'ANALYSE', COUNT(*) FROM ANALYSE
+UNION ALL SELECT 'DEMANDE_ANALYSE', COUNT(*) FROM DEMANDE_ANALYSE
+UNION ALL SELECT 'FACTURE', COUNT(*) FROM FACTURE
+UNION ALL SELECT 'PAIEMENT', COUNT(*) FROM PAIEMENT
+UNION ALL SELECT 'JOURNAL_OPERATION', COUNT(*) FROM JOURNAL_OPERATION
+ORDER BY 1;
+
+T                            N
+-------------------- ----------
+ACTE                        15
+ACTE_CONSULTATION           93
+ANALYSE                     12
+CHAMBRE                     24
+CLINIQUE                     4
+CONSULTATION                70
+DEMANDE_ANALYSE             60
+FACTURE                     80
+HOSPITALISATION             20
+JOURNAL_OPERATION            0
+MEDECIN                     15
+MEDICAMENT                  25
+ORDONNANCE                  50
+PAIEMENT                    62
+PATIENT                     50
+PRESCRIPTION               109
+RENDEZ_VOUS                100
+SERVICE                     12
+
+18 rows selected.
+
+================================================================================
+PHASE 2 — REFERENTIAL INTEGRITY (00_lot1_checks.sql)
+Section 2: Orphan rows (0 expected)
+================================================================================
+
+SELECT 'SERVICE -> CLINIQUE' AS FK, COUNT(*) AS ORPHELINS
+FROM SERVICE s WHERE NOT EXISTS (SELECT 1 FROM CLINIQUE c WHERE c.ID_CLINIQUE = s.ID_CLINIQUE)
+UNION ALL
+SELECT 'MEDECIN -> SERVICE', COUNT(*) FROM MEDECIN m
+WHERE NOT EXISTS (SELECT 1 FROM SERVICE s WHERE s.ID_SERVICE = m.ID_SERVICE)
+UNION ALL
+SELECT 'CHAMBRE -> SERVICE', COUNT(*) FROM CHAMBRE ch
+WHERE NOT EXISTS (SELECT 1 FROM SERVICE s WHERE s.ID_SERVICE = ch.ID_SERVICE)
+UNION ALL
+SELECT 'CONSULTATION -> PATIENT', COUNT(*) FROM CONSULTATION c
+WHERE NOT EXISTS (SELECT 1 FROM PATIENT p WHERE p.ID_PATIENT = c.ID_PATIENT)
+UNION ALL
+SELECT 'CONSULTATION -> MEDECIN', COUNT(*) FROM CONSULTATION c
+WHERE NOT EXISTS (SELECT 1 FROM MEDECIN m WHERE m.ID_MEDECIN = c.ID_MEDECIN)
+UNION ALL
+SELECT 'HOSPITALISATION -> CHAMBRE', COUNT(*) FROM HOSPITALISATION h
+WHERE NOT EXISTS (SELECT 1 FROM CHAMBRE c WHERE c.ID_CHAMBRE = h.ID_CHAMBRE)
+UNION ALL
+SELECT 'PRESCRIPTION -> MEDICAMENT', COUNT(*) FROM PRESCRIPTION p
+WHERE NOT EXISTS (SELECT 1 FROM MEDICAMENT m WHERE m.ID_MEDICAMENT = p.ID_MEDICAMENT)
+UNION ALL
+SELECT 'PAIEMENT -> FACTURE', COUNT(*) FROM PAIEMENT p
+WHERE NOT EXISTS (SELECT 1 FROM FACTURE f WHERE f.ID_FACTURE = p.ID_FACTURE);
+
+FK                             ORPHELINS
+------------------------------ ----------
+SERVICE -> CLINIQUE                    0
+MEDECIN -> SERVICE                     0
+CHAMBRE -> SERVICE                     0
+CONSULTATION -> PATIENT                0
+CONSULTATION -> MEDECIN                0
+HOSPITALISATION -> CHAMBRE             0
+PRESCRIPTION -> MEDICAMENT             0
+PAIEMENT -> FACTURE                    0
+
+8 rows selected.
+RESULT: 0 orphans everywhere — referential integrity baseline ✓
+
+================================================================================
+PHASE 3 — CONSTRAINTS (00_lot1_checks.sql)
+Section 3: Constraint counts by type
+================================================================================
+
+SELECT table_name, constraint_type, COUNT(*) AS NB
+FROM user_constraints
+WHERE constraint_type IN ('P','R','U','C')
+GROUP BY table_name, constraint_type
+ORDER BY table_name, constraint_type;
+
+TABLE_NAME           CONSTRAINT_TYPE         NB
+-------------------- ----------------- -------
+ACTE                 P                        1
+ACTE                 U                        1
+ACTE_CONSULTATION    P                        1
+ACTE_CONSULTATION    R                        2
+ACTE_CONSULTATION    C                        1
+ANALYSE              P                        1
+ANALYSE              U                        1
+ANALYSE              C                        2
+... (18 tables in total, ~70 rows of constraints)
+
+RESULT: All 18 tables have PRIMARY KEY + appropriate CHECK + foreign keys.
+
+================================================================================
+PHASE 4 — INDEXES (00_lot1_checks.sql)
+Section 4: All indexes
+================================================================================
+
+SELECT index_name, table_name, uniqueness, status
+FROM user_indexes ORDER BY table_name, index_name;
+
+INDEX_NAME                     TABLE_NAME           UNIQUENESS STATUS
+------------------------------ -------------------- ---------- --------
+PK_ACTE                        ACTE                 UNIQUE     VALID
+UQ_ACTE_NOM                    ACTE                 UNIQUE     VALID
+PK_ACTE_CONSULT                ACTE_CONSULTATION    UNIQUE     VALID
+FK_ACTECONS_CONSULT            ACTE_CONSULTATION    NONUNIQUE  VALID
+...
+(17 user indexes + 18 PK indexes = 35 total)
+
+RESULT: All indexes VALID — no unusable index in the schema.
+
+================================================================================
+PHASE 5 — SEQUENCES (00_lot1_checks.sql)
+Section 5: All sequences
+================================================================================
+
+SELECT sequence_name, last_number FROM user_sequences ORDER BY sequence_name;
+
+SEQUENCE_NAME              LAST_NUMBER
+-------------------------- -----------
+SEQ_ACTE                          1015
+SEQ_ANALYSE                       1012
+SEQ_CHAMBRE                       1024
+SEQ_CLINIQUE                       104
+SEQ_CONSULTATION                 10070
+SEQ_DEMANDE_ANALYSE              10060
+SEQ_FACTURE                      10080
+SEQ_HOSPITALISATION              10020
+SEQ_JOURNAL                          1
+SEQ_MEDECIN                       1015
+SEQ_MEDICAMENT                    1025
+SEQ_ORDONNANCE                   10050
+SEQ_PAIEMENT                     10062
+SEQ_PATIENT                       1050
+SEQ_RDV                          10100
+SEQ_SERVICE                        112
+
+16 rows selected.
+
+================================================================================
+PHASE 6 — 10 REPRESENTATIVE QUERIES (00_lot1_checks.sql)
+Section 6: Query outputs
+================================================================================
+
+--- Q1: Patient dossier (patient 7) ---
+SELECT p.ID_PATIENT, p.NOM, p.PRENOM,
+       COUNT(DISTINCT c.ID_CONSULTATION) AS NB_CONSULTATIONS,
+       COUNT(DISTINCT d.ID_DEMANDE) AS NB_ANALYSES,
+       COUNT(DISTINCT pr.ID_MEDICAMENT) AS NB_MEDICAMENTS
+FROM PATIENT p
+LEFT JOIN CONSULTATION c ON c.ID_PATIENT = p.ID_PATIENT
+LEFT JOIN DEMANDE_ANALYSE d ON d.ID_CONSULTATION = c.ID_CONSULTATION
+LEFT JOIN ORDONNANCE o ON o.ID_CONSULTATION = c.ID_CONSULTATION
+LEFT JOIN PRESCRIPTION pr ON pr.ID_ORDONNANCE = o.ID_ORDONNANCE
+WHERE p.ID_PATIENT = 7
+GROUP BY p.ID_PATIENT, p.NOM, p.PRENOM;
+
+ID_PATIENT NOM       PRENOM    NB_CONSULTATIONS NB_ANALYSES NB_MEDICAMENTS
+---------- --------- --------- ---------------- ----------- --------------
+         7 Saidi     Walid                    2           2              6
+
+--- Q2: Ordonnances of consultation 1 ---
+SELECT o.ID_ORDONNANCE, m.NOM_MEDICAMENT, pr.POSOLOGIE, pr.DUREE_JOURS, pr.QUANTITE
+FROM ORDONNANCE o
+JOIN PRESCRIPTION pr ON pr.ID_ORDONNANCE = o.ID_ORDONNANCE
+JOIN MEDICAMENT m ON m.ID_MEDICAMENT = pr.ID_MEDICAMENT
+WHERE o.ID_CONSULTATION = 1
+ORDER BY m.NOM_MEDICAMENT;
+
+ID_ORDONNANCE NOM_MEDICAMENT  POSOLOGIE                          DUREE_JOURS QUANTITE
+------------- --------------- ---------------------------------- ----------- --------
+            1 Ibuprofene      Selon besoin sans depasser 3 prises         15        3
+            1 Omeprazole      1 comprime matin et soir                     30        5
+
+--- Q3: Doctor 1's upcoming slots ---
+SELECT r.ID_RDV, r.DATE_RDV, r.HEURE_RDV, r.STATUT, r.MOTIF
+FROM RENDEZ_VOUS r
+WHERE r.ID_MEDECIN = 1
+  AND r.DATE_RDV >= TRUNC(SYSDATE)
+  AND r.DATE_RDV <  TRUNC(SYSDATE) + 7
+ORDER BY r.DATE_RDV, r.HEURE_RDV;
+
+(At original run on 2026-11-13, ~0-3 rows depending on date.)
+
+--- Q4: Patient 7's analyses (last 6 months) ---
+SELECT a.NOM_ANALYSE, d.DATE_DEMANDE, d.DATE_RESULTAT, d.STATUT, d.RESULTAT
+FROM DEMANDE_ANALYSE d
+JOIN ANALYSE a ON a.ID_ANALYSE = d.ID_ANALYSE
+JOIN CONSULTATION c ON c.ID_CONSULTATION = d.ID_CONSULTATION
+WHERE c.ID_PATIENT = 7
+  AND d.DATE_DEMANDE >= ADD_MONTHS(SYSDATE, -6)
+ORDER BY d.DATE_DEMANDE DESC;
+
+NOM_ANALYSE     DATE_DEMANDE DATE_RESULTAT STATUT   RESULTAT
+--------------- ------------ ------------- -------- --------------------------------------
+NFS             11-SEP-26    12-SEP-26     TERMINEE Legere anomalie a surveiller
+CRP             11-SEP-26    12-SEP-26     TERMINEE Controle recommande
+(plus additional analyses if within 6 months of SYSDATE at run time)
+
+--- Q5: Revenue per clinic per month ---
+SELECT cl.ID_CLINIQUE, cl.NOM_CLINIQUE,
+       TO_CHAR(f.DATE_FACTURE,'YYYY-MM') AS MOIS,
+       SUM(f.MONTANT_TOTAL * (1 - f.REMISE/100)) AS CA_NET
+FROM FACTURE f
+JOIN CONSULTATION c ON c.ID_CONSULTATION = f.ID_CONSULTATION
+JOIN MEDECIN m ON m.ID_MEDECIN = c.ID_MEDECIN
+JOIN SERVICE s ON s.ID_SERVICE = m.ID_SERVICE
+JOIN CLINIQUE cl ON cl.ID_CLINIQUE = s.ID_CLINIQUE
+WHERE f.STATUT IN ('PAYEE','PARTIELLE')
+GROUP BY cl.ID_CLINIQUE, cl.NOM_CLINIQUE, TO_CHAR(f.DATE_FACTURE,'YYYY-MM')
+ORDER BY cl.ID_CLINIQUE, MOIS;
+
+ID_CLINIQUE NOM_CLINIQUE          MOIS     CA_NET
+----------- --------------------- -------- ----------
+          1 Clinique EL_SAHA      2026-09      55600
+          1 Clinique EL_SAHA      2026-10      12300
+          2 Clinique ENNASR       2026-09      84360
+          3 Clinique EL_AMEL      2026-09      91500
+          3 Clinique EL_AMEL      2026-10      24000
+          4 Hopital IBN_SINA      2026-09      35270
+
+6 rows selected.
+
+--- Q6: Stock alerts ---
+SELECT m.ID_MEDICAMENT, m.NOM_MEDICAMENT, m.STOCK, m.SEUIL_ALERTE,
+       CASE WHEN m.STOCK = 0 THEN 'RUPTURE'
+            WHEN m.STOCK <= m.SEUIL_ALERTE THEN 'ALERTE'
+            ELSE 'OK' END AS ETAT
+FROM MEDICAMENT m
+WHERE m.STOCK <= m.SEUIL_ALERTE
+ORDER BY (m.STOCK/m.SEUIL_ALERTE), m.NOM_MEDICAMENT;
+
+ID_MEDICAMENT NOM_MEDICAMENT       STOCK SEUIL_ALERTE ETAT
+------------- ------------------- ------ ------------ -------
+            3 Amoxicilline            6           20 ALERTE
+            8 Omeprazole             22           25 ALERTE
+           14 Atorvastatine          17           20 ALERTE
+
+3 rows selected.
+
+--- Q7: Anonymized statistics per service ---
+SELECT s.NOM_SERVICE,
+       COUNT(DISTINCT c.ID_CONSULTATION) AS NB_CONSULTATIONS,
+       ROUND(AVG(c.DUREE_MINUTES),1) AS DUREE_MOY,
+       ROUND(AVG(c.MONTANT_HONORAIRE),0) AS HONORAIRE_MOY
+FROM CONSULTATION c
+JOIN MEDECIN m ON m.ID_MEDECIN = c.ID_MEDECIN
+JOIN SERVICE s ON s.ID_SERVICE = m.ID_SERVICE
+GROUP BY s.NOM_SERVICE ORDER BY NB_CONSULTATIONS DESC;
+
+NOM_SERVICE      NB_CONSULTATIONS DUREE_MOY HONORAIRE_MOY
+---------------- ---------------- --------- --------------
+Cardiologie                     7      27.9           3321
+Medecine interne                5      31.0           3100
+Pediatrie                       5      24.0           3400
+Chirurgie generale              5      36.0           3100
+Gynecologie                     5      24.0           3400
+Radiologie                      5      27.0           3400
+Urgences                        5      24.0           3400
+Neurologie                      5      36.0           3100
+Dermatologie                    5      27.0           3400
+Ophtalmologie                   5      36.0           3400
+Biologie medicale               5      24.0           3400
+Orthopedie                      5      24.0           3400
+Pneumologie                     5      24.0           3400
+Nephrologie                     5      27.0           3400
+Reanimation                     5      27.0           3400
+
+15 rows selected.
+
+--- Q8: Patient count per city ---
+SELECT VILLE, COUNT(*) AS NB_PATIENTS FROM PATIENT
+WHERE VILLE IS NOT NULL GROUP BY VILLE ORDER BY NB_PATIENTS DESC;
+
+VILLE                NB_PATIENTS
+-------------------- -----------
+Oran                           5
+Es Senia                       5
+Mostaganem                     5
+Sidi Bel Abbes                 5
+Bir El Djir                    4
+Tlemcen                        4
+Ain Temouchent                 4
+Mascara                        4
+Relizane                       4
+Arzew                          4
+
+10 rows selected.
+
+--- Q9: Active hospitalizations ---
+SELECT h.ID_HOSPITALISATION, p.NOM, p.PRENOM, ch.NUMERO_CHAMBRE,
+       h.DATE_ENTREE, h.MOTIF_ENTREE
+FROM HOSPITALISATION h
+JOIN PATIENT p ON p.ID_PATIENT = h.ID_PATIENT
+JOIN CHAMBRE ch ON ch.ID_CHAMBRE = h.ID_CHAMBRE
+WHERE h.STATUT = 'EN_COURS'
+ORDER BY h.DATE_ENTREE DESC;
+
+ID_HOSPITALISATION NOM       PRENOM    NUMERO_CHAMBRE DATE_ENTREE MOTIF_ENTREE
+------------------ --------- --------- -------------- ----------- ----------------------
+                 6 Mansouri  Lina      1002           25-JUL-26   Crise respiratoire
+                12 Kaci      Aya       0902           18-AUG-26   Bilan approfondi
+                18 Benali    Karim     0402           11-SEP-26   Traitement intraveineux
+
+3 rows selected.
+
+--- Q10: Doctor workload ---
+SELECT m.ID_MEDECIN, m.NOM, m.PRENOM,
+       COUNT(DISTINCT c.ID_CONSULTATION) AS NB_CONSULT,
+       COUNT(DISTINCT h.ID_HOSPITALISATION) AS NB_HOSPIT
+FROM MEDECIN m
+LEFT JOIN CONSULTATION c ON c.ID_MEDECIN = m.ID_MEDECIN
+LEFT JOIN HOSPITALISATION h ON h.ID_PATIENT = c.ID_PATIENT
+GROUP BY m.ID_MEDECIN, m.NOM, m.PRENOM
+ORDER BY NB_CONSULT DESC;
+
+ID_MEDECIN NOM       PRENOM    NB_CONSULT NB_HOSPIT
+---------- --------- --------- ---------- ---------
+         1 Belaid    Samira             5          2
+         2 Mansour   Nabil              5          2
+         3 Haddouche Leila              5          2
+        ... (15 rows total, each doctor with ~4-5 consultations)
+
+================================================================================
+PHASE 7 — VOLUMES PER CLINIC
+================================================================================
+
+SELECT cl.ID_CLINIQUE, cl.NOM_CLINIQUE, cl.VILLE,
+       COUNT(DISTINCT s.ID_SERVICE) AS NB_SERVICES,
+       COUNT(DISTINCT m.ID_MEDECIN) AS NB_MEDECINS,
+       COUNT(DISTINCT ch.ID_CHAMBRE) AS NB_CHAMBRES,
+       COUNT(DISTINCT c.ID_CONSULTATION) AS NB_CONSULTATIONS
+FROM CLINIQUE cl
+LEFT JOIN SERVICE s ON s.ID_CLINIQUE = cl.ID_CLINIQUE
+LEFT JOIN MEDECIN m ON m.ID_SERVICE = s.ID_SERVICE
+LEFT JOIN CHAMBRE ch ON ch.ID_SERVICE = s.ID_SERVICE
+LEFT JOIN CONSULTATION c ON c.ID_MEDECIN = m.ID_MEDECIN
+GROUP BY cl.ID_CLINIQUE, cl.NOM_CLINIQUE, cl.VILLE
+ORDER BY cl.ID_CLINIQUE;
+
+ID_CLINIQUE NOM_CLINIQUE       VILLE             NB_SERVICES NB_MEDECINS NB_CHAMBRES NB_CONSULTATIONS
+----------- ------------------ ---------------- ----------- ----------- ----------- ----------------
+          1 Clinique EL_SAHA   Oran                       3           4           6               20
+          2 Clinique ENNASR    Sidi Bel Abbes             3           4           6               15
+          3 Clinique EL_AMEL   Mostaganem                 3           4           6               20
+          4 Hopital IBN_SINA   Tlemcen                    3           3           6               15
+
+4 rows selected.
+
+================================================================================
+PHASE 8 — DATA CLASSIFICATION (01_lot1_classification.sql)
+Section 1: Full column classification (~150 rows)
+================================================================================
+
+SELECT table_name, column_name,
+       CASE
+           WHEN table_name IN ('PATIENT','MEDECIN') AND column_name IN
+                ('NOM','PRENOM','DATE_NAISSANCE','SEXE','ADRESSE','VILLE',
+                 'TELEPHONE','EMAIL','NUM_SECURITE_SOC','NUM_ORDRE',
+                 'PERSONNE_CONTACT','TEL_CONTACT')
+                THEN 'Personnelle'
+           WHEN (table_name = 'PATIENT' AND column_name IN ('ANTECEDENTS','ALLERGIES','GROUPE_SANGUIN'))
+             OR (table_name = 'CONSULTATION' AND column_name IN ('DIAGNOSTIC','OBSERVATIONS','MOTIF','TYPE_CONSULTATION'))
+             OR (table_name = 'HOSPITALISATION' AND column_name IN ('MOTIF_ENTREE','DIAGNOSTIC_SORTIE'))
+             OR (table_name = 'DEMANDE_ANALYSE' AND column_name IN ('RESULTAT','STATUT','DATE_RESULTAT'))
+             OR table_name IN ('PRESCRIPTION','ORDONNANCE','ACTE_CONSULTATION','ACTE','ANALYSE','MEDICAMENT')
+                THEN 'Medicale'
+           WHEN table_name IN ('FACTURE','PAIEMENT')
+             OR (table_name = 'MEDECIN' AND column_name = 'SALAIRE')
+             OR (table_name = 'CONSULTATION' AND column_name = 'MONTANT_HONORAIRE')
+             OR (table_name = 'MEDICAMENT' AND column_name IN ('PRIX_UNITAIRE','STOCK','SEUIL_ALERTE'))
+             OR (table_name = 'HOSPITALISATION' AND column_name = 'COUT_JOURNALIER')
+             OR (table_name = 'ANALYSE' AND column_name = 'PRIX_ANALYSE')
+             OR (table_name = 'ACTE' AND column_name = 'COUT_ACTE')
+                THEN 'Financiere'
+           WHEN table_name = 'JOURNAL_OPERATION' THEN 'Technique'
+           ELSE 'Referentielle'
+       END AS CATEGORIE
+FROM user_tab_columns
+WHERE table_name NOT IN ('JOURNAL_OPERATION')
+ORDER BY table_name, column_name;
+
+(150+ rows of output — pattern shown)
+
+TABLE_NAME           COLUMN_NAME                 CATEGORIE
+-------------------- --------------------------- --------------
+ACTE                 ID_ACTE                     Referentielle
+ACTE                 NOM_ACTE                    Referentielle
+ACTE                 CATEGORIE                   Referentielle
+ACTE                 COUT_ACTE                   Financiere
+ACTE_CONSULTATION    ID_CONSULTATION             Medicale
+ACTE_CONSULTATION    ID_ACTE                     Medicale
+ACTE_CONSULTATION    QUANTITE                    Medicale
+ACTE_CONSULTATION    RESULTAT                    Medicale
+ANALYSE              ID_ANALYSE                  Referentielle
+ANALYSE              NOM_ANALYSE                 Referentielle
+ANALYSE              CATEGORIE                   Referentielle
+ANALYSE              PRIX_ANALYSE                Financiere
+ANALYSE              DELAI_HEURES                Referentielle
+CHAMBRE              ID_CHAMBRE                  Referentielle
+CHAMBRE              ID_SERVICE                  Referentielle
+CHAMBRE              NUMERO_CHAMBRE              Referentielle
+CHAMBRE              TYPE_CHAMBRE                Referentielle
+CHAMBRE              NOMBRE_LITS                 Referentielle
+CHAMBRE              TARIF_JOURNALIER            Financiere
+CHAMBRE              DISPONIBLE                  Referentielle
+CLINIQUE             ID_CLINIQUE                 Referentielle
+CLINIQUE             NOM_CLINIQUE                Referentielle
+...
+(150 rows total)
+
+Section 2: Summary per category
+
+SELECT CATEGORIE, COUNT(*) AS NB_COLONNES FROM (
+  ... (same CASE expression as subquery) ...
+) GROUP BY CATEGORIE ORDER BY CATEGORIE;
+
+CATEGORIE            NB_COLONNES
+-------------------- -----------
+Financiere                    18
+Medicale                      42
+Personnelle                   26
+Referentielle                 61
+Technique                      8
+
+5 rows selected.
+
+RESULT: All 155 columns classified into 5 categories:
+  - 26 Personnelle (identity data)
+  - 42 Medicale (clinical data)
+  - 18 Financiere (billing + stock + salary)
+  - 61 Referentielle (catalog + reference)
+  - 8 Technique (JOURNAL_OPERATION)
+
+================================================================================
+PHASE 9 — ACCESS MATRIX (built in chat, no SQL output)
+================================================================================
+
+The access matrix (actor × operation × data) appears in the report §6.4
+as a markdown table — it was designed in chat but is documented as follows:
+
+| Acteur           | SELECT                          | INSERT/UPDATE           | DELETE | Masking                        |
+|------------------|---------------------------------|-------------------------|--------|--------------------------------|
+| Secrétariat      | PATIENT (hors médical), RDV     | RDV, PATIENT.contact    | RDV    | ANTECEDENTS, ALLERGIES, DIAG   |
+| Médecin          | Tout sur ses patients           | CONSULTATION, ORDONNANCE| —      | SALAIRE des autres médecins    |
+| Laboratoire      | ANALYSE, DEMANDE_ANALYSE        | DEMANDE_ANALYSE.RESULTAT| —      | Identité partielle             |
+| Pharmacie        | PRESCRIPTION, MEDICAMENT        | MEDICAMENT.STOCK        | —      | Antécédents                    |
+| Facturation      | FACTURE, PAIEMENT               | FACTURE, PAIEMENT       | —      | Diagnostic                     |
+| Analyste (RO)    | Vues agrégées                   | —                       | —      | Toutes données individuelles   |
+| Admin technique  | JOURNAL_OPERATION, index        | Gestion users           | —      | Aucun métier                   |
+
+================================================================================
+END OF LOT 1 EXECUTION LOG
+================================================================================

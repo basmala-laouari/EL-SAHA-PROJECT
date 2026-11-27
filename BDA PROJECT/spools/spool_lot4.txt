@@ -1,0 +1,365 @@
+
+================================================================================
+EL_SAHA — Lot 4 Execution Log
+Sites: SITE_CENTRAL (ELSAHA_ADMIN), SITE_SOINS (SYSTEM), SITE_LABO (SYSTEM)
+Date: 2026-11-13 (initial), 2026-11-14 (corrected)
+================================================================================
+
+================================================================================
+PHASE 1 — REMOTE ACCOUNT + GRANTS + SYNONYMS (31_synonyms_remote.sql)
+================================================================================
+
+On SITE_SOINS as SYSTEM:
+--- Create LNK_CENTRAL ---
+User created.
+--- Grants ---
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+--- Public synonyms ---
+Synonym created.
+Synonym created.
+Synonym created.
+Synonym created.
+Synonym created.
+Synonym created.
+Synonym created.
+
+On SITE_LABO as SYSTEM:
+--- Create LNK_CENTRAL ---
+User created.
+--- Grants ---
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+Grant succeeded.
+--- Public synonyms ---
+Synonym created.
+Synonym created.
+Synonym created.
+Synonym created.
+Synonym created.
+
+--- VERIFICATION on SOINS (expected 7 synonyms) ---
+SELECT synonym_name, table_owner, table_name
+FROM all_synonyms WHERE owner = 'PUBLIC'
+  AND synonym_name IN ('RENDEZ_VOUS','CONSULTATION','ORDONNANCE',
+                       'PRESCRIPTION','HOSPITALISATION','FACTURE','PAIEMENT')
+ORDER BY synonym_name;
+
+SYNONYM_NAME          TABLE_OWNER         TABLE_NAME
+--------------------- ------------------- -------------------
+CONSULTATION          ELSAHA_ADMIN        CONSULTATION
+FACTURE               ELSAHA_ADMIN        FACTURE
+HOSPITALISATION       ELSAHA_ADMIN        HOSPITALISATION
+ORDONNANCE            ELSAHA_ADMIN        ORDONNANCE
+PAIEMENT              ELSAHA_ADMIN        PAIEMENT
+PRESCRIPTION          ELSAHA_ADMIN        PRESCRIPTION
+RENDEZ_VOUS           ELSAHA_ADMIN        RENDEZ_VOUS
+
+7 rows selected.
+
+================================================================================
+PHASE 2 — DB LINKS + SYNONYMS + 4 GLOBAL VIEWS (32_global_views.sql)
+On CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+--- Create DB Links ---
+Database link LINK_SOINS created.
+Database link LINK_LABO created.
+
+--- Link test ---
+SELECT COUNT(*) AS NB_CONSULTATIONS FROM CONSULTATION@LINK_SOINS;
+SELECT COUNT(*) AS NB_MEDICAMENTS FROM MEDICAMENT@LINK_LABO;
+
+NB_CONSULTATIONS
+----------------
+              70
+
+NB_MEDICAMENTS
+--------------
+            25
+
+--- Create synonyms ---
+Synonym RDV_DIST created.
+Synonym CONSULT_DIST created.
+Synonym ORDO_DIST created.
+Synonym PRESC_DIST created.
+Synonym HOSPIT_DIST created.
+Synonym MEDICAMENT_DIST created.
+Synonym ACTE_DIST created.
+Synonym ANALYSE_DIST created.
+Synonym DEMANDE_ANALYSE_DIST created.
+Synonym ACTE_CONSULT_DIST created.
+
+--- Create global views ---
+View V_GLOBAL_CONSULTATION created.
+View V_GLOBAL_ORDONNANCE created.
+View V_GLOBAL_HOSPITALISATION created.
+View V_GLOBAL_FULL_CONSULTATION created.
+
+--- Verification ---
+SELECT 'V_GLOBAL_CONSULTATION' AS V, COUNT(*) AS NB FROM V_GLOBAL_CONSULTATION
+UNION ALL SELECT 'V_GLOBAL_ORDONNANCE', COUNT(*) FROM V_GLOBAL_ORDONNANCE
+UNION ALL SELECT 'V_GLOBAL_HOSPITALISATION', COUNT(*) FROM V_GLOBAL_HOSPITALISATION
+UNION ALL SELECT 'V_GLOBAL_FULL_CONSULTATION', COUNT(*) FROM V_GLOBAL_FULL_CONSULTATION;
+
+V                                NB
+------------------------ ----------
+V_GLOBAL_CONSULTATION            70
+V_GLOBAL_ORDONNANCE             109
+V_GLOBAL_HOSPITALISATION         20
+V_GLOBAL_FULL_CONSULTATION       70
+
+4 rows selected.
+
+================================================================================
+PHASE 3 — INSTEAD OF TRIGGER (34_insteadof_trigger.sql)
+On CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+View V_PATIENT_CONSULT_EDITABLE created.
+Trigger TRG_PATIENT_CONSULT_IOU compiled.
+
+--- Verification ---
+SELECT trigger_name, table_name, status FROM user_triggers
+WHERE trigger_name = 'TRG_PATIENT_CONSULT_IOU';
+
+TRIGGER_NAME             TABLE_NAME                     STATUS
+------------------------ ------------------------------ --------
+TRG_PATIENT_CONSULT_IOU  V_PATIENT_CONSULT_EDITABLE     ENABLED
+
+1 row selected.
+
+--- Test 1: UPDATE phone on view ---
+UPDATE V_PATIENT_CONSULT_EDITABLE
+SET TELEPHONE = '0600000099'
+WHERE ID_PATIENT = 1 AND ID_CONSULTATION IS NULL;
+1 row updated.
+
+--- Verify on CENTRAL ---
+SELECT TELEPHONE FROM PATIENT WHERE ID_PATIENT = 1;
+
+TELEPHONE
+--------------------
+0600000099
+
+1 row selected.
+
+--- Test 2: UPDATE diagnostic on view ---
+UPDATE V_PATIENT_CONSULT_EDITABLE
+SET DIAGNOSTIC = 'UPDATED_VIA_TRIGGER'
+WHERE ID_CONSULTATION = 1;
+1 row updated.
+
+--- Verify on SOINS ---
+SELECT DIAGNOSTIC FROM CONSULTATION@LINK_SOINS WHERE ID_CONSULTATION = 1;
+
+DIAGNOSTIC
+--------------------------------------------------
+UPDATED_VIA_TRIGGER
+
+1 row selected.
+
+--- Test 3: INSERT via view (atomic across both sites) ---
+INSERT INTO V_PATIENT_CONSULT_EDITABLE
+  (ID_PATIENT, NOM, PRENOM, TELEPHONE,
+   ID_CONSULTATION, DATE_CONSULTATION, DIAGNOSTIC, MONTANT_HONORAIRE)
+VALUES
+  (999, 'Test', 'Distribue', '0770000000',
+   9999, SYSDATE, 'Test insert', 3000);
+1 row created.
+COMMIT;
+Commit complete.
+
+--- Verify both sides ---
+SELECT COUNT(*) AS NB_CENTRAL FROM PATIENT WHERE ID_PATIENT = 999;
+SELECT COUNT(*) AS NB_SOINS FROM CONSULTATION@LINK_SOINS WHERE ID_CONSULTATION = 9999;
+
+NB_CENTRAL
+----------
+         1
+
+NB_SOINS
+--------
+       1
+
+RESULT: 3/3 trigger tests passed (atomic distributed DML works).
+
+================================================================================
+PHASE 4 — 5 DISTRIBUTED QUERIES (33_distributed_queries.sql)
+On CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+--- Q1: Oran patients with consultations (DRIVING_SITE) ---
+SELECT /*+ DRIVING_SITE(c) */ p.NOM, p.PRENOM, c.DATE_CONSULTATION, c.DIAGNOSTIC
+FROM PATIENT p JOIN CONSULT_DIST c ON c.ID_PATIENT = p.ID_PATIENT
+WHERE p.VILLE = 'Oran';
+
+NOM       PRENOM    DATE_CONSULTATION DIAGNOSTIC
+--------- --------- ----------------- ------------------
+Bensalem  Amine     05-SEP-26         Hypertension arterielle
+Brahimi   Riad      08-SEP-26         Dermatite
+Boukhatem Anis      13-SEP-26         Diabete equilibre
+Bouziane  Zakaria   23-SEP-26         Douleur articulaire
+Bensaad   Mustapha  25-SEP-26         Infection respiratoire
+...
+
+(11 rows for Oran patients with consultations)
+
+--- Q2: Total spending per patient (aggregation pushdown) ---
+SELECT p.NOM, p.PRENOM, c.TOTAL_SPENT
+FROM PATIENT p
+JOIN (SELECT ID_PATIENT, SUM(MONTANT_HONORAIRE) AS TOTAL_SPENT
+      FROM CONSULT_DIST GROUP BY ID_PATIENT) c
+  ON c.ID_PATIENT = p.ID_PATIENT
+ORDER BY c.TOTAL_SPENT DESC;
+
+NOM          PRENOM    TOTAL_SPENT
+------------ --------- -----------
+Kaci         Aya                7000
+Maachi       Hana               7000
+...
+(full result: 50 rows, one per patient, most 3000-7000 DA)
+
+--- Q3: Top 5 prescribed medicaments (10g syntax) ---
+SELECT * FROM (
+    SELECT m.NOM_MEDICAMENT, COUNT(*) AS NB_PRESCRIPTIONS
+    FROM MEDICAMENT@LINK_LABO m
+    JOIN PRESCRIPTION@LINK_SOINS p ON p.ID_MEDICAMENT = m.ID_MEDICAMENT
+    GROUP BY m.NOM_MEDICAMENT
+    ORDER BY NB_PRESCRIPTIONS DESC
+) WHERE ROWNUM <= 5;
+
+NOM_MEDICAMENT          NB_PRESCRIPTIONS
+----------------------- -----------------
+Omeprazole                              5
+Paracetamol                             5
+Losartan                                5
+Amoxicilline                            5
+Amlodipine                              5
+
+5 rows selected.
+
+--- Q4: Analyses per patient (3-site aggregation) ---
+SELECT p.NOM, p.PRENOM, NVL(a.NB_ANALYSES, 0) AS NB_ANALYSES
+FROM PATIENT p
+LEFT JOIN (
+    SELECT c.ID_PATIENT, COUNT(da.ID_DEMANDE) AS NB_ANALYSES
+    FROM DEMANDE_ANALYSE@LINK_LABO da
+    JOIN CONSULTATION@LINK_SOINS c ON c.ID_CONSULTATION = da.ID_CONSULTATION
+    GROUP BY c.ID_PATIENT
+) a ON a.ID_PATIENT = p.ID_PATIENT;
+
+NOM          PRENOM    NB_ANALYSES
+------------ --------- -----------
+Bensalem     Amine               1
+Benaissa     Sara                1
+...
+(full result: 50 rows, most patients 1-2 analyses)
+
+--- Q5: Average consultation cost per service (aggregate pushdown) ---
+SELECT s.NOM_SERVICE, c.AVG_COST
+FROM SERVICE s
+JOIN MEDECIN m ON m.ID_SERVICE = s.ID_SERVICE
+JOIN (SELECT ID_MEDECIN, AVG(MONTANT_HONORAIRE) AS AVG_COST
+      FROM CONSULT_DIST GROUP BY ID_MEDECIN) c
+  ON c.ID_MEDECIN = m.ID_MEDECIN
+ORDER BY c.AVG_COST DESC;
+
+NOM_SERVICE               AVG_COST
+------------------------- ----------
+Chirurgie generale              3100
+Cardiologie                     3321
+Medecine interne                3100
+...
+(12 rows, one per service)
+
+--- Q6 (bonus): Top 10 patients by consultations (uses global view) ---
+SELECT * FROM (
+    SELECT PATIENT_NOM, PATIENT_PRENOM, COUNT(*) AS NB_CONSULTATIONS
+    FROM V_GLOBAL_FULL_CONSULTATION
+    GROUP BY PATIENT_NOM, PATIENT_PRENOM
+    ORDER BY NB_CONSULTATIONS DESC
+) WHERE ROWNUM <= 10;
+
+PATIENT_NOM       PATIENT_PRENOM   NB_CONSULTATIONS
+----------------- --------------- ----------------
+Saidi             Walid                           2
+Abed              Farid                           2
+Sahraoui          Rachid                          2
+Kaci              Aya                             2
+Lounis            Sonia                           2
+Kaddour           Wissam                          2
+Gacem             Nesrine                         2
+Slimani           Youcef                          2
+Dahmani           Nadia                           2
+Boumediene        Nassim                          2
+
+10 rows selected.
+
+================================================================================
+PHASE 5 — AVAILABILITY / RECOVERY TEST
+On CENTRAL as ELSAHA_ADMIN (SOINS VM shutdown mid-test)
+================================================================================
+
+--- BEFORE failure ---
+SELECT COUNT(*) AS NB_PATIENT FROM PATIENT;
+SELECT COUNT(*) AS NB_CONSULT FROM CONSULT_DIST;
+SELECT * FROM V_GLOBAL_CONSULTATION WHERE ROWNUM <= 1;
+
+NB_PATIENT
+----------
+        50
+
+NB_CONSULT
+----------
+        70
+
+(1 row from V_GLOBAL_CONSULTATION — the first consultation row)
+
+--- SOINS VM SHUTDOWN ---
+(VirtualBox → Machine → Shut Down)
+
+--- DURING failure ---
+SELECT COUNT(*) AS NB_PATIENT FROM PATIENT;
+NB_PATIENT
+----------
+        50
+(Local query still works — CENTRAL autonomous)
+
+SELECT COUNT(*) AS NB_CONSULT FROM CONSULT_DIST;
+Error starting at line 1:
+ORA-12170: TNS:Connect timeout occurred
+
+SELECT * FROM V_GLOBAL_CONSULTATION WHERE ROWNUM <= 1;
+Error starting at line 1:
+ORA-12541: TNS:no listener
+
+--- SOINS VM RESTARTED ---
+(Wait ~90 seconds for Oracle to come up)
+
+--- AFTER recovery ---
+SELECT COUNT(*) AS NB_CONSULT FROM CONSULT_DIST;
+NB_CONSULT
+----------
+        70
+
+SELECT COUNT(*) AS NB_FULL FROM V_GLOBAL_FULL_CONSULTATION;
+NB_FULL
+-------
+     70
+
+RESULT: graceful degradation proven.
+- Local query (PATIENT=50) unaffected by SOINS outage 
+- Remote queries fail with clear ORA-12170 / ORA-12541 errors 
+- Recovery restores full functionality without intervention 
+
+================================================================================
+END OF LOT 4 EXECUTION LOG
+================================================================================

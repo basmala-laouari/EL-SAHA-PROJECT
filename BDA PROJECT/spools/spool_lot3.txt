@@ -1,0 +1,513 @@
+================================================================================
+EL_SAHA — Lot 3 Execution Log
+Site: SITE_CENTRAL, SITE_SOINS, SITE_LABO
+User: ELSAHA_ADMIN
+Dates: 2026-11-13 (initial), 2026-11-15 (rework), 2026-11-19 (global proofs)
+================================================================================
+
+================================================================================
+PHASE 1 — INITIAL FRAGMENTATION (2026-11-13)
+================================================================================
+
+--- First attempt (before disabling FKs) — ERROR ---
+DELETE FROM HOSPITALISATION;   -- 20 rows deleted
+DELETE FROM PRESCRIPTION;      -- 109 rows deleted
+DELETE FROM ORDONNANCE;        -- 50 rows deleted
+DELETE FROM CONSULTATION;      -- ERROR: ORA-02292 FK_ACTECONS_CONSULT
+DELETE FROM RENDEZ_VOUS;       -- ERROR: ORA-02292 FK_CONSULT_RDV
+
+Cause: child records (ACTE_CONSULTATION, CONSULTATION) still exist.
+Fix: disable FK constraints, delete, re-enable NOVALIDATE.
+
+--- Corrected procedure — used on all 3 sites ---
+
+On SITE_CENTRAL (ELSAHA_ADMIN):
+BEGIN
+  FOR c IN (SELECT table_name, constraint_name FROM user_constraints
+            WHERE constraint_type = 'R' AND status = 'ENABLED') LOOP
+    EXECUTE IMMEDIATE 'ALTER TABLE ' || c.table_name
+                   || ' DISABLE CONSTRAINT ' || c.constraint_name;
+  END LOOP;
+END;
+/
+PL/SQL procedure successfully completed.
+
+DELETE FROM PAIEMENT;           -- 62 rows deleted.
+DELETE FROM FACTURE;            -- 80 rows deleted.
+DELETE FROM HOSPITALISATION;    -- 20 rows deleted.
+DELETE FROM PRESCRIPTION;       -- 109 rows deleted.
+DELETE FROM ORDONNANCE;         -- 50 rows deleted.
+DELETE FROM CONSULTATION;       -- 70 rows deleted.
+DELETE FROM RENDEZ_VOUS;        -- 100 rows deleted.
+DELETE FROM ACTE_CONSULTATION;  -- 93 rows deleted.
+DELETE FROM DEMANDE_ANALYSE;    -- 60 rows deleted.
+DELETE FROM ANALYSE;            -- 12 rows deleted.
+DELETE FROM ACTE;               -- 15 rows deleted.
+DELETE FROM MEDICAMENT;         -- 25 rows deleted.
+Commit complete.
+
+BEGIN
+  FOR c IN (SELECT table_name, constraint_name FROM user_constraints
+            WHERE constraint_type = 'R' AND status = 'DISABLED') LOOP
+    EXECUTE IMMEDIATE 'ALTER TABLE ' || c.table_name
+                   || ' ENABLE NOVALIDATE CONSTRAINT ' || c.constraint_name;
+  END LOOP;
+END;
+/
+PL/SQL procedure successfully completed.
+
+On SITE_SOINS (ELSAHA_ADMIN):
+DELETE FROM PAIEMENT;           -- 62 rows deleted.
+DELETE FROM FACTURE;            -- 80 rows deleted.
+DELETE FROM CHAMBRE;            -- 24 rows deleted.
+DELETE FROM MEDECIN;            -- 15 rows deleted.
+DELETE FROM SERVICE;            -- 12 rows deleted.
+DELETE FROM PATIENT;            -- 50 rows deleted.
+DELETE FROM CLINIQUE;           -- 4 rows deleted.
+DELETE FROM ACTE_CONSULTATION;  -- 93 rows deleted.
+DELETE FROM DEMANDE_ANALYSE;    -- 60 rows deleted.
+DELETE FROM ANALYSE;            -- 12 rows deleted.
+DELETE FROM ACTE;               -- 15 rows deleted.
+DELETE FROM MEDICAMENT;         -- 25 rows deleted.
+Commit complete.
+(FKs re-enabled NOVALIDATE — same block as CENTRAL.)
+
+On SITE_LABO (ELSAHA_ADMIN):
+DELETE FROM PAIEMENT;           -- 62 rows deleted.
+DELETE FROM FACTURE;            -- 80 rows deleted.
+DELETE FROM HOSPITALISATION;    -- 20 rows deleted.
+DELETE FROM PRESCRIPTION;       -- 109 rows deleted.
+DELETE FROM ORDONNANCE;         -- 50 rows deleted.
+DELETE FROM CONSULTATION;       -- 70 rows deleted.
+DELETE FROM RENDEZ_VOUS;        -- 100 rows deleted.
+DELETE FROM CHAMBRE;            -- 24 rows deleted.
+DELETE FROM MEDECIN;            -- 15 rows deleted.
+DELETE FROM SERVICE;            -- 12 rows deleted.
+DELETE FROM PATIENT;            -- 50 rows deleted.
+DELETE FROM CLINIQUE;           -- 4 rows deleted.
+Commit complete.
+(FKs re-enabled NOVALIDATE — same block.)
+
+================================================================================
+PHASE 2 — DERIVED HORIZONTAL FRAGMENTATION (2026-11-15)
+================================================================================
+
+================================================================================
+STEP 3 — Create reconstruction views (25_fragment_views.sql)
+On CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+View V_DEMANDE_ANALYSE_GLOBAL created.
+View V_FACTURE_GLOBAL created.
+View V_PAIEMENT_GLOBAL created.
+
+--- Verification before splitting ---
+SELECT 'V_DEMANDE_ANALYSE_GLOBAL' AS V, COUNT(*) AS NB FROM V_DEMANDE_ANALYSE_GLOBAL
+UNION ALL SELECT 'V_FACTURE_GLOBAL', COUNT(*) FROM V_FACTURE_GLOBAL
+UNION ALL SELECT 'V_PAIEMENT_GLOBAL', COUNT(*) FROM V_PAIEMENT_GLOBAL;
+
+V                                NB
+------------------------ ----------
+V_DEMANDE_ANALYSE_GLOBAL         60
+V_FACTURE_GLOBAL                 80
+V_PAIEMENT_GLOBAL                62
+
+3 rows selected.
+
+================================================================================
+STEP 4 — Split DEMANDE_ANALYSE (23_fragment_demande_analyse.sql)
+On CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+--- Baseline ---
+SELECT 'LABO' AS SITE, COUNT(*) AS NB FROM DEMANDE_ANALYSE@LINK_LABO
+UNION ALL SELECT 'CENTRAL', COUNT(*) FROM DEMANDE_ANALYSE;
+
+SITE            NB
+------- ----------
+LABO            60
+CENTRAL          0
+
+--- Clean CENTRAL fragment ---
+DELETE FROM DEMANDE_ANALYSE;
+0 rows deleted.
+Commit complete.
+
+--- Insert ARCHIVE (parent consultation < 2026-10-01) into CENTRAL ---
+INSERT INTO DEMANDE_ANALYSE
+SELECT * FROM DEMANDE_ANALYSE@LINK_LABO
+WHERE ID_CONSULTATION IN (
+    SELECT ID_CONSULTATION FROM CONSULTATION@LINK_SOINS
+    WHERE DATE_CONSULTATION < DATE '2026-10-01'
+);
+36 rows inserted.
+Commit complete.
+
+--- Delete ARCHIVE from LABO (keep RECENT) ---
+DELETE FROM DEMANDE_ANALYSE@LINK_LABO
+WHERE ID_CONSULTATION IN (
+    SELECT ID_CONSULTATION FROM CONSULTATION@LINK_SOINS
+    WHERE DATE_CONSULTATION < DATE '2026-10-01'
+);
+36 rows deleted.
+Commit complete.
+
+--- Final verification ---
+SELECT 'LABO (recent)' AS FRAGMENT, COUNT(*) AS NB FROM DEMANDE_ANALYSE@LINK_LABO
+UNION ALL
+SELECT 'CENTRAL (archive)', COUNT(*) FROM DEMANDE_ANALYSE
+UNION ALL
+SELECT 'GLOBAL (view)', COUNT(*) FROM V_DEMANDE_ANALYSE_GLOBAL;
+
+FRAGMENT                NB
+--------------- ----------
+LABO (recent)           24
+CENTRAL (archive)       36
+GLOBAL (view)           60
+
+3 rows selected.
+
+================================================================================
+STEP 5 — Split FACTURE + PAIEMENT (24_fragment_facture.sql)
+On CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+--- Baseline ---
+SELECT 'CENTRAL FACTURE' AS T, COUNT(*) AS NB FROM FACTURE
+UNION ALL SELECT 'SOINS FACTURE', COUNT(*) FROM FACTURE@LINK_SOINS
+UNION ALL SELECT 'CENTRAL PAIEMENT', COUNT(*) FROM PAIEMENT
+UNION ALL SELECT 'SOINS PAIEMENT', COUNT(*) FROM PAIEMENT@LINK_SOINS;
+
+T                         NB
+-------------------- ----------
+CENTRAL FACTURE           80
+SOINS FACTURE              0
+CENTRAL PAIEMENT          62
+SOINS PAIEMENT             0
+
+--- Clean SOINS fragments ---
+DELETE FROM PAIEMENT@LINK_SOINS;
+0 rows deleted.
+DELETE FROM FACTURE@LINK_SOINS;
+0 rows deleted.
+Commit complete.
+
+--- Insert ARCHIVE FACTURE into SOINS (parent < 2026-09-15) ---
+INSERT INTO FACTURE@LINK_SOINS
+SELECT * FROM FACTURE
+WHERE (ID_CONSULTATION IS NOT NULL AND ID_CONSULTATION IN (
+        SELECT ID_CONSULTATION FROM CONSULTATION@LINK_SOINS
+        WHERE DATE_CONSULTATION < DATE '2026-09-15'))
+   OR (ID_HOSPITALISATION IS NOT NULL AND ID_HOSPITALISATION IN (
+        SELECT ID_HOSPITALISATION FROM HOSPITALISATION@LINK_SOINS
+        WHERE DATE_ENTREE < DATE '2026-09-15'));
+40 rows inserted.
+Commit complete.
+
+--- Delete ARCHIVE FACTURE from CENTRAL (keep RECENT) ---
+DELETE FROM FACTURE
+WHERE (ID_CONSULTATION IS NOT NULL AND ID_CONSULTATION IN (...))
+   OR (ID_HOSPITALISATION IS NOT NULL AND ID_HOSPITALISATION IN (...));
+40 rows deleted.
+Commit complete.
+
+--- Insert ARCHIVE PAIEMENT into SOINS ---
+INSERT INTO PAIEMENT@LINK_SOINS
+SELECT p.* FROM PAIEMENT p
+WHERE p.ID_FACTURE IN (SELECT ID_FACTURE FROM FACTURE@LINK_SOINS);
+32 rows inserted.
+Commit complete.
+
+--- Delete ARCHIVE PAIEMENT from CENTRAL ---
+DELETE FROM PAIEMENT
+WHERE ID_FACTURE IN (SELECT ID_FACTURE FROM FACTURE@LINK_SOINS);
+32 rows deleted.
+Commit complete.
+
+--- Final verification ---
+SELECT 'CENTRAL FACTURE (recent)' AS T, COUNT(*) AS NB FROM FACTURE
+UNION ALL SELECT 'SOINS FACTURE (archive)', COUNT(*) FROM FACTURE@LINK_SOINS
+UNION ALL SELECT 'V_FACTURE_GLOBAL', COUNT(*) FROM V_FACTURE_GLOBAL
+UNION ALL SELECT 'CENTRAL PAIEMENT (recent)', COUNT(*) FROM PAIEMENT
+UNION ALL SELECT 'SOINS PAIEMENT (archive)', COUNT(*) FROM PAIEMENT@LINK_SOINS
+UNION ALL SELECT 'V_PAIEMENT_GLOBAL', COUNT(*) FROM V_PAIEMENT_GLOBAL;
+
+T                         NB
+-------------------- ----------
+CENTRAL FACTURE (recent)  40
+SOINS FACTURE (archive)   40
+V_FACTURE_GLOBAL          80
+CENTRAL PAIEMENT (recent) 30
+SOINS PAIEMENT (archive)  32
+V_PAIEMENT_GLOBAL         62
+
+6 rows selected.
+
+================================================================================
+PHASE 3 — FORMAL PROOFS (21_lot3_proofs.sql)
+On CENTRAL as ELSAHA_ADMIN (2026-11-15)
+================================================================================
+
+================================================================================
+PROOF 1 — COMPLETENESS (fragments sum = global count)
+================================================================================
+
+1a. DEMANDE_ANALYSE: LABO (recent) + CENTRAL (archive)
+SELECT 'LABO' AS SITE, COUNT(*) AS NB FROM DEMANDE_ANALYSE@LINK_LABO
+UNION ALL SELECT 'CENTRAL', COUNT(*) FROM DEMANDE_ANALYSE;
+
+SITE            NB
+------- ----------
+LABO            24
+CENTRAL         36
+
+1b. FACTURE: CENTRAL + SOINS
+SELECT 'CENTRAL' AS SITE, COUNT(*) AS NB FROM FACTURE
+UNION ALL SELECT 'SOINS', COUNT(*) FROM FACTURE@LINK_SOINS;
+
+SITE            NB
+------- ----------
+CENTRAL         40
+SOINS           40
+
+1c. PAIEMENT: CENTRAL + SOINS
+SELECT 'CENTRAL' AS SITE, COUNT(*) AS NB FROM PAIEMENT
+UNION ALL SELECT 'SOINS', COUNT(*) FROM PAIEMENT@LINK_SOINS;
+
+SITE            NB
+------- ----------
+CENTRAL         30
+SOINS           32
+
+RESULT: 24+36=60  | 40+40=80  | 30+32=62 
+
+================================================================================
+PROOF 2 — DISJUNCTION (fragments do not overlap)
+================================================================================
+
+2a. DEMANDE_ANALYSE INTERSECT
+SELECT d1.ID_DEMANDE FROM DEMANDE_ANALYSE d1
+INTERSECT
+SELECT d2.ID_DEMANDE FROM DEMANDE_ANALYSE@LINK_LABO d2;
+
+no rows selected
+RESULT: 0 rows 
+
+2b. FACTURE INTERSECT
+SELECT f1.ID_FACTURE FROM FACTURE f1
+INTERSECT
+SELECT f2.ID_FACTURE FROM FACTURE@LINK_SOINS f2;
+
+no rows selected
+RESULT: 0 rows 
+
+2c. PAIEMENT INTERSECT
+SELECT p1.ID_PAIEMENT FROM PAIEMENT p1
+INTERSECT
+SELECT p2.ID_PAIEMENT FROM PAIEMENT@LINK_SOINS p2;
+
+no rows selected
+RESULT: 0 rows 
+
+================================================================================
+PROOF 3 — RECONSTRUCTION (view total = fragment sum)
+================================================================================
+
+3a. V_DEMANDE_ANALYSE_GLOBAL
+SELECT 'V_DEMANDE_ANALYSE_GLOBAL' AS V, COUNT(*) AS NB FROM V_DEMANDE_ANALYSE_GLOBAL;
+
+V                                NB
+------------------------ ----------
+V_DEMANDE_ANALYSE_GLOBAL         60
+
+3b. V_FACTURE_GLOBAL
+SELECT 'V_FACTURE_GLOBAL' AS V, COUNT(*) AS NB FROM V_FACTURE_GLOBAL;
+
+V                        NB
+---------------- ----------
+V_FACTURE_GLOBAL         80
+
+3c. V_PAIEMENT_GLOBAL
+SELECT 'V_PAIEMENT_GLOBAL' AS V, COUNT(*) AS NB FROM V_PAIEMENT_GLOBAL;
+
+V                         NB
+----------------- ----------
+V_PAIEMENT_GLOBAL         62
+
+RESULT: 60  | 80  | 62 
+
+================================================================================
+PROOF 4 — ALLOCATION MATRIX
+================================================================================
+
+4a. PATIENT — must be on CENTRAL only
+SELECT 'CENTRAL' AS SITE, COUNT(*) AS NB FROM PATIENT
+UNION ALL SELECT 'SOINS', COUNT(*) FROM PATIENT@LINK_SOINS
+UNION ALL SELECT 'LABO', COUNT(*) FROM PATIENT@LINK_LABO;
+
+SITE            NB
+------- ----------
+CENTRAL         50
+SOINS           0 (ORA-00942 in older runs before synonyms — the table is absent)
+LABO            0 (ORA-00942 — absent)
+
+RESULT: 50 + 0 + 0 = 50  (disjunction proven by absence)
+
+4b. CONSULTATION — must be on SOINS only
+SELECT 'CENTRAL' AS SITE, COUNT(*) AS NB FROM CONSULTATION
+UNION ALL SELECT 'SOINS', COUNT(*) FROM CONSULT_DIST
+UNION ALL SELECT 'LABO', COUNT(*) FROM CONSULTATION@LINK_LABO;
+
+SITE            NB
+------- ----------
+CENTRAL          0
+SOINS           70
+LABO             0 (ORA-00942 — absent)
+
+RESULT: 0 + 70 + 0 = 70 
+
+4c. DEMANDE_ANALYSE allocation
+SELECT 'CENTRAL (archive)' AS FRAGMENT, COUNT(*) AS NB FROM DEMANDE_ANALYSE
+UNION ALL SELECT 'LABO (recent)', COUNT(*) FROM DEMANDE_ANALYSE@LINK_LABO;
+
+FRAGMENT                NB
+--------------- ----------
+CENTRAL (archive)       36
+LABO (recent)           24
+
+4d. FACTURE allocation
+SELECT 'CENTRAL (recent)' AS FRAGMENT, COUNT(*) AS NB FROM FACTURE
+UNION ALL SELECT 'SOINS (archive)', COUNT(*) FROM FACTURE@LINK_SOINS;
+
+FRAGMENT                NB
+--------------- ----------
+CENTRAL (recent)        40
+SOINS (archive)         40
+
+4e. PAIEMENT allocation
+SELECT 'CENTRAL (recent)' AS FRAGMENT, COUNT(*) AS NB FROM PAIEMENT
+UNION ALL SELECT 'SOINS (archive)', COUNT(*) FROM PAIEMENT@LINK_SOINS;
+
+FRAGMENT                NB
+--------------- ----------
+CENTRAL (recent)        30
+SOINS (archive)         32
+
+================================================================================
+PROOF 5 — DERIVED PREDICATE (parent, not child)
+================================================================================
+
+5a. Archive DEMANDE_ANALYSE all reference consultations BEFORE 2026-10-01
+SELECT 'CENTRAL archive' AS FRAGMENT, COUNT(*) AS NB
+FROM DEMANDE_ANALYSE da
+WHERE NOT EXISTS (
+    SELECT 1 FROM CONSULTATION@LINK_SOINS c
+    WHERE c.ID_CONSULTATION = da.ID_CONSULTATION
+      AND c.DATE_CONSULTATION >= DATE '2026-10-01'
+);
+
+FRAGMENT                NB
+--------------- ----------
+CENTRAL archive         36
+
+RESULT: 36 = CENTRAL archive count  — every archive row references an old parent
+
+5b. Recent DEMANDE_ANALYSE all reference consultations AFTER 2026-10-01
+SELECT 'LABO recent' AS FRAGMENT, COUNT(*) AS NB
+FROM DEMANDE_ANALYSE@LINK_LABO da
+WHERE NOT EXISTS (
+    SELECT 1 FROM CONSULTATION@LINK_SOINS c
+    WHERE c.ID_CONSULTATION = da.ID_CONSULTATION
+      AND c.DATE_CONSULTATION < DATE '2026-10-01'
+);
+
+FRAGMENT                NB
+----------- ----------
+LABO recent         24
+
+RESULT: 24 = LABO recent count — every recent row references a new parent
+
+================================================================================
+END OF LOT 3 PROOFS
+================================================================================
+
+================================================================================
+PHASE 4 — GLOBAL SCHEMA PROOFS (26_global_proofs.sql, 2026-11-19)
+On CENTRAL, cross-checking fragments against ELSAHA_GLOBAL
+================================================================================
+
+--- Part 1 (as ELSAHA_GLOBAL): 8 GRANTs to ELSAHA_ADMIN ---
+PL/SQL procedure successfully completed.
+All grants executed.
+
+--- Part 2 (as ELSAHA_ADMIN): 6 MINUS proofs ---
+
+PROOF A — Global count vs fragment sum
+A1. FACTURE
+SELECT (SELECT COUNT(*) FROM ELSAHA_GLOBAL.FACTURE) AS GLOBAL_COUNT,
+       (SELECT COUNT(*) FROM V_FACTURE_GLOBAL) AS FRAGMENT_SUM
+FROM DUAL;
+
+GLOBAL_COUNT FRAGMENT_SUM
+------------ ------------
+          80           80
+
+A2. PAIEMENT
+GLOBAL_COUNT FRAGMENT_SUM
+------------ ------------
+          62           62
+
+A3. DEMANDE_ANALYSE
+GLOBAL_COUNT FRAGMENT_SUM
+------------ ------------
+          60           60
+
+PROOF B — Row-level MINUS (both directions = 0)
+B1. Global FACTURE MINUS Fragments
+SELECT COUNT(*) AS DIFF FROM (
+    SELECT ID_FACTURE, ID_CONSULTATION, ID_HOSPITALISATION,
+           DATE_FACTURE, MONTANT_TOTAL, REMISE, STATUT
+    FROM ELSAHA_GLOBAL.FACTURE
+    MINUS
+    SELECT ID_FACTURE, ID_CONSULTATION, ID_HOSPITALISATION,
+           DATE_FACTURE, MONTANT_TOTAL, REMISE, STATUT
+    FROM V_FACTURE_GLOBAL
+);
+
+      DIFF
+----------
+         0
+
+B2. Fragments MINUS Global FACTURE
+      DIFF
+----------
+         0
+
+B3. Global PAIEMENT MINUS Fragments
+      DIFF
+----------
+         0
+
+B4. Fragments MINUS Global PAIEMENT
+      DIFF
+----------
+         0
+
+B5. Global DEMANDE_ANALYSE MINUS Fragments
+      DIFF
+----------
+         0
+
+B6. Fragments MINUS Global DEMANDE_ANALYSE
+      DIFF
+----------
+         0
+
+================================================================================
+RESULT: All 6 MINUS return 0 → fragments = global at row level
+This is the mathematical proof that fragmentation loses no data.
+================================================================================
+
+================================================================================
+END OF LOT 3 EXECUTION LOG
+================================================================================

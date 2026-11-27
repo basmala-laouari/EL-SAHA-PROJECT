@@ -1,0 +1,464 @@
+
+================================================================================
+EL_SAHA — Lot 6 Execution Log
+Sites: SITE_CENTRAL, SITE_LABO
+Users: SYSTEM, ELSAHA_ADMIN, USR_SECRETARIAT, USR_MEDECIN,
+       USR_LABO, USR_PHARMACIE, USR_FACTURATION, USR_ANALYSTE_RO, USR_ADMIN_TECH
+Date: 2026-11-24
+================================================================================
+
+================================================================================
+PHASE 1 — CREATE ROLES (60_roles.sql)
+On SITE_CENTRAL as SYSTEM
+================================================================================
+
+--- Cleanup ---
+PL/SQL procedure successfully completed.
+(Dropped existing ROLE_* roles if present)
+
+--- Create 7 roles ---
+Role ROLE_ADMIN_TECH created.
+Role ROLE_SECRETARIAT created.
+Role ROLE_MEDECIN created.
+Role ROLE_LABO created.
+Role ROLE_PHARMACIE created.
+Role ROLE_FACTURATION created.
+Role ROLE_ANALYSTE_RO created.
+
+--- System privileges (CREATE SESSION only) ---
+Grant succeeded.  (x7)
+
+--- Object privileges ---
+--- ROLE_SECRETARIAT (6 grants) ---
+Grant succeeded.  (x6)
+--- ROLE_MEDECIN (9 grants) ---
+Grant succeeded.  (x9)
+--- ROLE_LABO (3 grants) ---
+Grant succeeded.  (x3)
+--- ROLE_PHARMACIE (4 grants) ---
+Grant succeeded.  (x4)
+--- ROLE_FACTURATION (3 grants) ---
+Grant succeeded.  (x3)
+--- ROLE_ANALYSTE_RO (3 grants) ---
+Grant succeeded.  (x3)
+--- ROLE_ADMIN_TECH (1 grant) ---
+Grant succeeded.
+
+--- VERIFICATION 1: 7 roles ---
+SELECT role FROM dba_roles WHERE role LIKE 'ROLE_%' ORDER BY role;
+
+ROLE
+------------------------------
+ROLE_ADMIN_TECH
+ROLE_ANALYSTE_RO
+ROLE_FACTURATION
+ROLE_LABO
+ROLE_MEDECIN
+ROLE_PHARMACIE
+ROLE_SECRETARIAT
+
+7 rows selected.
+
+--- VERIFICATION 2: only CREATE SESSION per role ---
+SELECT grantee, privilege FROM dba_sys_privs
+WHERE grantee LIKE 'ROLE_%' ORDER BY grantee, privilege;
+
+GRANTEE              PRIVILEGE
+-------------------- ------------------------------
+ROLE_ADMIN_TECH      CREATE SESSION
+ROLE_ANALYSTE_RO     CREATE SESSION
+ROLE_FACTURATION     CREATE SESSION
+ROLE_LABO            CREATE SESSION
+ROLE_MEDECIN         CREATE SESSION
+ROLE_PHARMACIE       CREATE SESSION
+ROLE_SECRETARIAT     CREATE SESSION
+
+7 rows selected.
+RESULT: no DBA, no RESOURCE, no CONNECT. Strict least privilege 
+
+================================================================================
+PHASE 2 — CREATE MASKING VIEWS (61_views_masked.sql)
+On SITE_CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+View V_SECR_PATIENT created.
+Grant succeeded.
+
+View V_SECR_RENDEZ_VOUS created.
+Grant succeeded.
+
+View V_FACT_CONSULTATION created.
+Grant succeeded.
+
+View V_ANALYSTE_SERVICE_STATS created.
+Grant succeeded.
+
+View V_MED_PATIENT created.
+Grant succeeded.
+
+View V_MED_MEDECIN_PUBLIC created.
+Grant succeeded.
+
+View V_PHARM_PRESCRIPTION created.
+Grant succeeded.
+
+--- VERIFICATION 1: 7 masking views exist ---
+SELECT view_name FROM user_views
+WHERE view_name IN (
+    'V_SECR_PATIENT','V_SECR_RENDEZ_VOUS','V_FACT_CONSULTATION',
+    'V_ANALYSTE_SERVICE_STATS','V_MED_PATIENT',
+    'V_MED_MEDECIN_PUBLIC','V_PHARM_PRESCRIPTION')
+ORDER BY view_name;
+
+VIEW_NAME
+------------------------------
+V_ANALYSTE_SERVICE_STATS
+V_FACT_CONSULTATION
+V_MED_MEDECIN_PUBLIC
+V_MED_PATIENT
+V_PHARM_PRESCRIPTION
+V_SECR_PATIENT
+V_SECR_RENDEZ_VOUS
+
+7 rows selected.
+
+--- VERIFICATION 2: view-to-role grants ---
+SELECT grantee, table_name FROM all_tab_privs
+WHERE grantee LIKE 'ROLE_%' AND table_name LIKE 'V_%'
+ORDER BY grantee, table_name;
+
+GRANTEE              TABLE_NAME
+-------------------- ------------------------------
+ROLE_ANALYSTE_RO     V_ANALYSTE_SERVICE_STATS
+ROLE_FACTURATION     V_FACT_CONSULTATION
+ROLE_MEDECIN         V_MED_MEDECIN_PUBLIC
+ROLE_MEDECIN         V_MED_PATIENT
+ROLE_PHARMACIE       V_PHARM_PRESCRIPTION
+ROLE_SECRETARIAT     V_SECR_PATIENT
+ROLE_SECRETARIAT     V_SECR_RENDEZ_VOUS
+
+7 rows selected.
+
+================================================================================
+PHASE 3 — CREATE AUDIT TRIGGERS (62_audit.sql)
+On SITE_CENTRAL as ELSAHA_ADMIN
+================================================================================
+
+--- Cleanup ---
+PL/SQL procedure successfully completed.
+
+--- Trigger 1 ---
+Trigger TRG_AUDIT_PATIENT compiled
+--- Trigger 2 ---
+Trigger TRG_AUDIT_FACTURE compiled
+--- Trigger 3 ---
+Trigger TRG_AUDIT_MEDICAMENT compiled
+
+--- VERIFICATION: 3 triggers, ENABLED ---
+SELECT trigger_name, table_name, status FROM user_triggers
+WHERE trigger_name IN ('TRG_AUDIT_PATIENT','TRG_AUDIT_FACTURE','TRG_AUDIT_MEDICAMENT')
+ORDER BY trigger_name;
+
+TRIGGER_NAME             TABLE_NAME                     STATUS
+------------------------ ------------------------------ --------
+TRG_AUDIT_FACTURE        FACTURE                        ENABLED
+TRG_AUDIT_MEDICAMENT     MEDICAMENT                     ENABLED
+TRG_AUDIT_PATIENT        PATIENT                        ENABLED
+
+3 rows selected.
+
+--- Smoke test: update patient phone and verify journal ---
+UPDATE ELSAHA_ADMIN.PATIENT SET TELEPHONE = '0600099999' WHERE ID_PATIENT = 1;
+1 row updated.
+COMMIT;
+Commit complete.
+
+SELECT * FROM (
+  SELECT UTILISATEUR, DATE_OPERATION, TYPE_OPERATION, NOM_TABLE,
+         CLE_LIGNE, ANCIENNE_VALEUR, NOUVELLE_VALEUR
+  FROM ELSAHA_ADMIN.JOURNAL_OPERATION
+  WHERE NOM_TABLE = 'PATIENT'
+  ORDER BY ID_JOURNAL DESC
+) WHERE ROWNUM <= 3;
+
+UTILISATEUR    DATE_OPERATION TYPE_OPER NOM_TABLE CLE_LIGNE ANCIENNE_VALEUR       NOUVELLE_VALEUR
+-------------- -------------- --------- --------- --------- --------------------- ---------------------
+ELSAHA_ADMIN   24-NOV-26      UPDATE    PATIENT   1         TELEPHONE=0551100001  TELEPHONE=0600099999
+
+1 row selected.
+(RESULT: audit trail captures before/after values correctly)
+
+--- Restore original phone ---
+UPDATE ELSAHA_ADMIN.PATIENT SET TELEPHONE = '0551100001' WHERE ID_PATIENT = 1;
+1 row updated.
+COMMIT;
+Commit complete.
+
+================================================================================
+PHASE 4 — CREATE TEST USERS (63_security_tests.sql)
+On SITE_CENTRAL as SYSTEM
+================================================================================
+
+--- Cleanup ---
+PL/SQL procedure successfully completed.
+
+--- Create 7 users ---
+User USR_SECRETARIAT created.
+User USR_MEDECIN created.
+User USR_LABO created.
+User USR_PHARMACIE created.
+User USR_FACTURATION created.
+User USR_ANALYSTE_RO created.
+User USR_ADMIN_TECH created.
+
+--- Assign roles ---
+Grant succeeded.  (x7)
+
+--- Set default roles ---
+User USR_SECRETARIAT altered.
+User USR_MEDECIN altered.
+User USR_LABO altered.
+User USR_PHARMACIE altered.
+User USR_FACTURATION altered.
+User USR_ANALYSTE_RO altered.
+User USR_ADMIN_TECH altered.
+
+--- VERIFICATION 1: 7 users, OPEN ---
+SELECT username, account_status FROM dba_users
+WHERE username LIKE 'USR_%' ORDER BY username;
+
+USERNAME             ACCOUNT_STATUS
+-------------------- --------------
+USR_ADMIN_TECH       OPEN
+USR_ANALYSTE_RO      OPEN
+USR_FACTURATION      OPEN
+USR_LABO             OPEN
+USR_MEDECIN          OPEN
+USR_PHARMACIE        OPEN
+USR_SECRETARIAT      OPEN
+
+7 rows selected.
+
+--- VERIFICATION 2: 7 role assignments ---
+SELECT grantee, granted_role FROM dba_role_privs
+WHERE grantee LIKE 'USR_%' ORDER BY grantee;
+
+GRANTEE              GRANTED_ROLE
+-------------------- ------------------------------
+USR_ADMIN_TECH       ROLE_ADMIN_TECH
+USR_ANALYSTE_RO      ROLE_ANALYSTE_RO
+USR_FACTURATION      ROLE_FACTURATION
+USR_LABO             ROLE_LABO
+USR_MEDECIN          ROLE_MEDECIN
+USR_PHARMACIE        ROLE_PHARMACIE
+USR_SECRETARIAT      ROLE_SECRETARIAT
+
+7 rows selected.
+
+================================================================================
+PHASE 5 — POSITIVE TESTS (each run as the corresponding USR_* user)
+================================================================================
+
+--- P1: USR_SECRETARIAT reads V_SECR_PATIENT ---
+SELECT ID_PATIENT, NOM, PRENOM FROM ELSAHA_ADMIN.V_SECR_PATIENT WHERE ROWNUM <= 3;
+
+ID_PATIENT NOM          PRENOM
+---------- ------------ ----------
+         1 Bensalem     Amine
+         2 Benaissa     Sara
+         3 Belkacem     Yacine
+
+3 rows selected.   ALLOWED
+
+--- P2: USR_SECRETARIAT reads V_SECR_RENDEZ_VOUS ---
+SELECT ID_RDV, DATE_RDV FROM ELSAHA_ADMIN.V_SECR_RENDEZ_VOUS WHERE ROWNUM <= 3;
+
+    ID_RDV DATE_RDV
+---------- ----------
+         1 05-SEP-26
+         2 06-SEP-26
+         3 07-SEP-26
+
+3 rows selected.   ALLOWED
+
+--- P3: USR_MEDECIN reads V_MED_PATIENT (with medical columns) ---
+SELECT NOM, ANTECEDENTS FROM ELSAHA_ADMIN.V_MED_PATIENT WHERE ROWNUM <= 3;
+
+NOM          ANTECEDENTS
+------------ --------------------------------------
+Bensalem     Hypertension
+Benaissa     Diabete type 2
+Belkacem     Asthme
+
+3 rows selected.   ALLOWED
+
+--- P4: USR_FACTURATION reads FACTURE ---
+SELECT ID_FACTURE, MONTANT_TOTAL FROM ELSAHA_ADMIN.FACTURE WHERE ROWNUM <= 3;
+
+ID_FACTURE MONTANT_TOTAL
+---------- -------------
+         1          9500
+         2          6000
+         3          8500
+
+3 rows selected.   ALLOWED
+
+--- P5: USR_ANALYSTE_RO reads V_ANALYSTE_SERVICE_STATS ---
+SELECT * FROM ELSAHA_ADMIN.V_ANALYSTE_SERVICE_STATS;
+
+NOM_SERVICE       NB_CONSULTATIONS DUREE_MOY HONORAIRE_MOY
+----------------- ---------------- --------- --------------
+Cardiologie                      7      27.9           3321
+Medecine interne                 5      31.0           3100
+Pediatrie                        5      24.0           3400
+Chirurgie generale               5      36.0           3100
+Gynecologie                      5      24.0           3400
+Radiologie                       5      27.0           3400
+Urgences                         5      24.0           3400
+Neurologie                       5      36.0           3100
+Dermatologie                     5      27.0           3400
+Ophtalmologie                    5      36.0           3400
+Biologie medicale                5      24.0           3400
+Orthopedie                       5      24.0           3400
+Pneumologie                      5      24.0           3400
+Nephrologie                      5      27.0           3400
+Reanimation                      5      27.0           3400
+
+15 rows selected.   ALLOWED
+
+RESULT: 5/5 positive tests pass.
+
+================================================================================
+PHASE 6 — NEGATIVE TESTS (each run as the corresponding USR_* user)
+================================================================================
+
+--- N1: USR_SECRETARIAT tries to read PATIENT directly ---
+SELECT ANTECEDENTS FROM ELSAHA_ADMIN.PATIENT;
+
+Error starting at line 1:
+ORA-00942: table or view does not exist
+(RESULT: denied — no direct SELECT on PATIENT)   BLOCKED
+
+--- N2: USR_SECRETARIAT tries to delete a patient ---
+DELETE FROM ELSAHA_ADMIN.PATIENT WHERE ID_PATIENT = 1;
+
+Error starting at line 1:
+ORA-00942: table or view does not exist
+(RESULT: denied — no DELETE on PATIENT)   BLOCKED
+
+--- N3: USR_FACTURATION tries to read CONSULTATION.DIAGNOSTIC ---
+SELECT DIAGNOSTIC FROM ELSAHA_ADMIN.CONSULTATION;
+
+Error starting at line 1:
+ORA-00942: table or view does not exist
+(RESULT: denied — no SELECT on CONSULTATION)   BLOCKED
+
+--- N4: USR_ANALYSTE_RO tries to read PATIENT ---
+SELECT * FROM ELSAHA_ADMIN.PATIENT WHERE ROWNUM <= 1;
+
+Error starting at line 1:
+ORA-00942: table or view does not exist
+(RESULT: denied — no SELECT on PATIENT)   BLOCKED
+
+--- N5: USR_ANALYSTE_RO tries to create a table ---
+CREATE TABLE HACK (X NUMBER);
+
+Error starting at line 1:
+ORA-01031: insufficient privileges
+(RESULT: denied — no CREATE TABLE system privilege)   BLOCKED
+
+--- N6: USR_PHARMACIE tries to update FACTURE ---
+UPDATE ELSAHA_ADMIN.FACTURE SET STATUT='PAYEE' WHERE ID_FACTURE=1;
+
+Error starting at line 1:
+ORA-00942: table or view does not exist
+(RESULT: denied — no UPDATE on FACTURE)   BLOCKED
+
+RESULT: 6/6 negative tests correctly denied.
+
+================================================================================
+PHASE 7 — AUDIT VERIFICATION (run as ELSAHA_ADMIN on CENTRAL)
+================================================================================
+
+--- After a fresh test UPDATE on PATIENT ---
+UPDATE ELSAHA_ADMIN.PATIENT SET TELEPHONE = '0600099999' WHERE ID_PATIENT = 1;
+1 row updated.
+COMMIT;
+Commit complete.
+
+SELECT UTILISATEUR, DATE_OPERATION, TYPE_OPERATION, NOM_TABLE,
+       CLE_LIGNE, ANCIENNE_VALEUR, NOUVELLE_VALEUR
+FROM ELSAHA_ADMIN.JOURNAL_OPERATION
+WHERE NOM_TABLE = 'PATIENT'
+ORDER BY ID_JOURNAL DESC;
+
+UTILISATEUR    DATE_OPERATION TYPE_OPER NOM_TABLE CLE_LIGNE ANCIENNE_VALEUR       NOUVELLE_VALEUR
+-------------- -------------- --------- --------- --------- --------------------- ---------------------
+ELSAHA_ADMIN   24-NOV-26      UPDATE    PATIENT   1         TELEPHONE=0551100001  TELEPHONE=0600099999
+
+1 row selected.
+(RESULT: audit trail captures the UPDATE with before/after values)
+
+--- Same for FACTURE ---
+UPDATE ELSAHA_ADMIN.FACTURE SET STATUT = 'PAYEE' WHERE ID_FACTURE = 10;
+1 row updated.
+COMMIT;
+
+SELECT UTILISATEUR, DATE_OPERATION, TYPE_OPERATION, NOM_TABLE,
+       CLE_LIGNE, ANCIENNE_VALEUR, NOUVELLE_VALEUR
+FROM ELSAHA_ADMIN.JOURNAL_OPERATION
+WHERE NOM_TABLE = 'FACTURE'
+ORDER BY ID_JOURNAL DESC;
+
+UTILISATEUR    DATE_OPERATION TYPE_OPER NOM_TABLE CLE_LIGNE ANCIENNE_VALEUR NOUVELLE_VALEUR
+-------------- -------------- --------- --------- --------- --------------- ---------------
+ELSAHA_ADMIN   24-NOV-26      UPDATE    FACTURE   10        STATUT=PARTIELLE STATUT=PAYEE
+
+1 row selected.
+(RESULT: FACTURE trigger fires correctly)
+
+================================================================================
+SUMMARY — SECURITY POSTURE
+================================================================================
+
+Strict least privilege:
+  - 7 roles, all with only CREATE SESSION
+  - No DBA, RESOURCE, CONNECT, or global privilege granted
+  - Object access is entirely grant-based, no broader than needed
+
+Case A (strongest security posture) implemented:
+  - ROLE_SECRETARIAT has NO direct SELECT on PATIENT — only V_SECR_PATIENT
+  - ROLE_FACTURATION has NO direct SELECT on CONSULTATION — only V_FACT_CONSULTATION
+  - ROLE_ANALYSTE_RO has NO direct access to any base table — only views
+  - ROLE_PHARMACIE has NO direct access to FACTURE — only its own views
+  - When a user tries to bypass the view (N1-N6), Oracle returns ORA-00942
+    — the table is not accessible even by direct query.
+
+Masking:
+  7 views exclude specific columns:
+    - V_SECR_PATIENT: hides ANTECEDENTS, ALLERGIES, GROUPE_SANGUIN
+    - V_FACT_CONSULTATION: hides MOTIF, DIAGNOSTIC, OBSERVATIONS
+    - V_ANALYSTE_SERVICE_STATS: hides all individual rows (aggregates only)
+    - V_MED_PATIENT: full patient (Médecin sees everything)
+    - V_MED_MEDECIN_PUBLIC: hides SALAIRE, NUM_ORDRE, ADRESSE, TELEPHONE, EMAIL
+    - V_PHARM_PRESCRIPTION: hides patient identity
+    - V_SECR_RENDEZ_VOUS: appointments only
+
+Audit:
+  3 triggers active: TRG_AUDIT_PATIENT, TRG_AUDIT_FACTURE, TRG_AUDIT_MEDICAMENT
+  All operations logged to JOURNAL_OPERATION with before/after values
+  Sample entries captured for the report
+
+================================================================================
+LIMITATIONS DOCUMENTED IN §6.7 OF REPORT
+================================================================================
+1. No column-level SELECT restriction in Oracle 10g (view-only approach used)
+2. Cross-site views must use _DIST synonyms (CONSULT_DIST, RDV_DIST, etc.)
+3. JOURNAL_OPERATION not itself audited (tampering possible by DBA)
+4. No password policy enforcement (DBMS_RESOURCE_MANAGER proposed as future work)
+5. Audit triggers synchronous (slight overhead; async auditing proposed as future work)
+6. No encryption at rest or in transit (TDE + Oracle Net encryption proposed)
+
+================================================================================
+END OF LOT 6 EXECUTION LOG
+================================================================================

@@ -1,0 +1,408 @@
+
+================================================================================
+EL_SAHA — Lot 2 Execution Log
+Site: SITE_CENTRAL
+User: ELSAHA_ADMIN
+Date: 2026-11-14
+================================================================================
+
+================================================================================
+STEP 1 — Create object types (10_types.sql)
+================================================================================
+
+(After cleanup — dropping existing types)
+
+Type ADRESSE_T created.
+Type PERSONNE_T created.
+Type body PERSONNE_T created.
+Type PATIENT_T created.
+Type body PATIENT_T created.
+Type MEDECIN_T created.
+Type LIGNE_ORDONNANCE_T created.
+Type TAB_LIGNE_ORDONNANCE_T created.
+Type ORDONNANCE_T created.
+Type body ORDONNANCE_T created.
+
+10 PL/SQL procedures successfully completed.
+
+--- VERIFICATION ---
+SELECT type_name FROM user_types WHERE type_name LIKE '%_T' ORDER BY 1;
+
+TYPE_NAME
+------------------------------
+ADRESSE_T
+LIGNE_ORDONNANCE_T
+MEDECIN_T
+ORDONNANCE_T
+PATIENT_T
+PERSONNE_T
+TAB_LIGNE_ORDONNANCE_T
+
+7 rows selected.
+
+================================================================================
+STEP 2 — Create object tables (11_objtables.sql)
+================================================================================
+
+Table PATIENT_OBJ created.
+Table MEDECIN_OBJ created.
+Table ORDONNANCE_OBJ created.
+  NESTED TABLE LIGNES STORE AS NT_LIGNES_ORDONNANCE
+
+--- VERIFICATION ---
+SELECT table_name FROM user_tables
+WHERE table_name LIKE '%_OBJ' OR table_name = 'NT_LIGNES_ORDONNANCE'
+ORDER BY table_name;
+
+TABLE_NAME
+------------------------------
+MEDECIN_OBJ
+NT_LIGNES_ORDONNANCE
+ORDONNANCE_OBJ
+PATIENT_OBJ
+
+4 rows selected (3 object tables + 1 nested storage).
+
+================================================================================
+STEP 3 — Migrate relational data into object tables (14_migration.sql)
+================================================================================
+
+DELETE FROM ORDONNANCE_OBJ;  0 rows deleted.
+DELETE FROM MEDECIN_OBJ;     0 rows deleted.
+DELETE FROM PATIENT_OBJ;     0 rows deleted.
+Commit complete.
+
+--- Migrate PATIENT ---
+INSERT INTO PATIENT_OBJ SELECT PATIENT_T(...) FROM PATIENT;
+50 rows inserted.
+Commit complete.
+
+SELECT COUNT(*) AS NB_PATIENT_OBJ FROM PATIENT_OBJ;
+NB_PATIENT_OBJ
+--------------
+            50
+
+--- Migrate MEDECIN ---
+INSERT INTO MEDECIN_OBJ SELECT MEDECIN_T(...) FROM MEDECIN;
+15 rows inserted.
+Commit complete.
+
+SELECT COUNT(*) AS NB_MEDECIN_OBJ FROM MEDECIN_OBJ;
+NB_MEDECIN_OBJ
+--------------
+            15
+
+--- Migrate ORDONNANCE + PRESCRIPTION (SOINS) + MEDICAMENT (LABO) ---
+DECLARE
+  v_lignes TAB_LIGNE_ORDONNANCE_T;
+BEGIN
+  FOR ord IN (SELECT ... FROM ORDONNANCE@LINK_SOINS ...) LOOP
+    v_lignes := TAB_LIGNE_ORDONNANCE_T();
+    FOR lig IN (SELECT ... FROM PRESCRIPTION@LINK_SOINS
+                JOIN MEDICAMENT@LINK_LABO ...) LOOP
+      v_lignes.EXTEND;
+      v_lignes(v_lignes.COUNT) := LIGNE_ORDONNANCE_T(...);
+    END LOOP;
+    INSERT INTO ORDONNANCE_OBJ VALUES (ORDONNANCE_T(...));
+  END LOOP;
+  COMMIT;
+END;
+/
+PL/SQL procedure successfully completed.
+
+SELECT COUNT(*) AS NB_ORDONNANCE_OBJ FROM ORDONNANCE_OBJ;
+NB_ORDONNANCE_OBJ
+-----------------
+               50
+
+SELECT SUM(CARDINALITY(LIGNES)) AS TOTAL_LIGNES FROM ORDONNANCE_OBJ;
+TOTAL_LIGNES
+------------
+         109
+
+--- Full migration verification ---
+SELECT 'PATIENT' AS TABLE_NAME,
+       (SELECT COUNT(*) FROM PATIENT) AS RELATIONAL,
+       (SELECT COUNT(*) FROM PATIENT_OBJ) AS OBJECT
+FROM DUAL
+UNION ALL SELECT 'MEDECIN', (SELECT COUNT(*) FROM MEDECIN), (SELECT COUNT(*) FROM MEDECIN_OBJ)
+UNION ALL SELECT 'ORDONNANCE', (SELECT COUNT(*) FROM ORDONNANCE@LINK_SOINS), (SELECT COUNT(*) FROM ORDONNANCE_OBJ)
+UNION ALL SELECT 'PRESCRIPTION_LINES', (SELECT COUNT(*) FROM PRESCRIPTION@LINK_SOINS), (SELECT SUM(CARDINALITY(LIGNES)) FROM ORDONNANCE_OBJ);
+
+TABLE_NAME          RELATIONAL     OBJECT
+------------------- ---------- ----------
+PATIENT                     50         50
+MEDECIN                     15         15
+ORDONNANCE                  50         50
+PRESCRIPTION_LINES         109        109
+
+4 rows selected.
+
+RESULT: Migration lossless — all 4 pairs match ✓
+
+================================================================================
+STEP 4 — Test the 4 methods (12_methods.sql)
+================================================================================
+
+--- Test 1: PERSONNE_T.describe() on patient 1 ---
+SELECT TREAT(VALUE(p) AS PATIENT_T).describe() AS DESCRIPTION
+FROM PATIENT_OBJ p WHERE p.ID_PERSONNE = 1;
+
+DESCRIPTION
+-----------------------------------------------------------------
+BENSALEM Amine (ne(e) le 02/02/1957)
+
+1 row selected.
+
+--- Test 2: PATIENT_T.age() ---
+SELECT p.NOM, p.PRENOM, TREAT(VALUE(p) AS PATIENT_T).age() AS AGE
+FROM PATIENT_OBJ p WHERE p.ID_PERSONNE = 1;
+
+NOM                PRENOM                             AGE
+------------------ ------------------------------ ----------
+Bensalem           Amine                               69
+
+1 row selected.
+
+--- Test 3: PATIENT_T.display() ---
+SELECT TREAT(VALUE(p) AS PATIENT_T).display() AS AFFICHAGE
+FROM PATIENT_OBJ p WHERE p.ID_PERSONNE = 1;
+
+AFFICHAGE
+---------------------------------------------------------------------
+BENSALEM Amine (ne(e) le 02/02/1957) [Patient, 69 ans]
+
+1 row selected.
+
+--- Test 4: ORDONNANCE_T.total_cost() ---
+SELECT o.ID_ORDONNANCE, o.total_cost() AS COUT_TOTAL,
+       CARDINALITY(o.LIGNES) AS NB_LIGNES
+FROM ORDONNANCE_OBJ o WHERE o.ID_ORDONNANCE = 1;
+
+ID_ORDONNANCE COUT_TOTAL  NB_LIGNES
+------------- ---------- ----------
+            1       1390          2
+
+1 row selected.
+
+--- Test 5 (bonus): inherited describe() on MEDECIN ---
+SELECT TREAT(VALUE(m) AS MEDECIN_T).describe() AS DESCRIPTION
+FROM MEDECIN_OBJ m WHERE m.ID_PERSONNE = 1;
+
+DESCRIPTION
+-----------------------------------------------------------------
+BELAID Samira (ne(e) le 03/02/1963)
+
+1 row selected.
+
+--- Test 6 (bonus): all methods in one query ---
+SELECT p.NOM, p.PRENOM,
+       TREAT(VALUE(p) AS PATIENT_T).age() AS AGE,
+       TREAT(VALUE(p) AS PATIENT_T).display() AS AFFICHAGE
+FROM PATIENT_OBJ p WHERE p.ID_PERSONNE <= 3;
+
+NOM           PRENOM         AGE AFFICHAGE
+------------- ---------- ------ -------------------------------------------------
+Bensalem      Amine           69 BENSALEM Amine (ne(e) le 02/02/1957) [Patient, 69 ans]
+Benaissa      Sara            62 BENAISSA Sara (ne(e) le 03/03/1964) [Patient, 62 ans]
+Belkacem      Yacine          55 BELKACEM Yacine (ne(e) le 04/04/1971) [Patient, 55 ans]
+
+3 rows selected.
+
+RESULT: 4/4 methods + 2 bonus tests all pass ✓
+
+================================================================================
+STEP 5 — 10 SQL3 queries (13_sql3_queries.sql)
+================================================================================
+
+--- Q1 — Patients over 60 ---
+SELECT p.NOM, p.PRENOM, TREAT(VALUE(p) AS PATIENT_T).age() AS AGE,
+       p.GROUPE_SANGUIN
+FROM PATIENT_OBJ p WHERE TREAT(VALUE(p) AS PATIENT_T).age() > 60
+ORDER BY AGE DESC;
+
+NOM           PRENOM         AGE GRO
+------------- ---------- ------ ---
+Cherif        Meriem          75 O-
+Merabet       Rania           74 O-
+Benyahia      Manel           73 O-
+Nekkache      Rym             72 O-
+Kaddour       Wissam          71 O-
+Maachi        Hana            70 O-
+Bensalem      Amine           69 A+
+Boudiaf       Samir           68 A+
+Amrane        Adel            67 A+
+Hadji         Omar            66 A+
+Abed          Farid           65 A+
+Bensaad       Mustapha        64 A+
+Sahraoui      Rachid          63 A+
+Benaissa      Sara            62 A-
+Meziane       Ines            61 A-
+
+15 rows selected.
+
+--- Q2 — describe() in SELECT ---
+SELECT TREAT(VALUE(p) AS PATIENT_T).describe() AS IDENTITE
+FROM PATIENT_OBJ p WHERE p.ID_PERSONNE <= 5;
+
+IDENTITE
+-----------------------------------------------------------------
+BENSALEM Amine (ne(e) le 02/02/1957)
+BENAISSA Sara (ne(e) le 03/03/1964)
+BELKACEM Yacine (ne(e) le 04/04/1971)
+MANSOURI Lina (ne(e) le 05/05/1978)
+BOUMEDIENE Nassim (ne(e) le 06/06/1985)
+
+5 rows selected.
+
+--- Q3 — Nested attribute: Oran patients ---
+SELECT p.NOM, p.PRENOM, p.ADRESSE.VILLE AS VILLE
+FROM PATIENT_OBJ p WHERE p.ADRESSE.VILLE = 'Oran';
+
+NOM           PRENOM         VILLE
+------------- ---------- ----------------------------------------
+Bensalem      Amine          Oran
+Brahimi       Riad           Oran
+Boukhatem     Anis           Oran
+Bouziane      Zakaria        Oran
+Bensaad       Mustapha       Oran
+
+5 rows selected.
+
+--- Q4 — Collection method in WHERE ---
+SELECT o.ID_ORDONNANCE, o.total_cost() AS TOTAL
+FROM ORDONNANCE_OBJ o WHERE o.total_cost() > 5000
+ORDER BY TOTAL DESC;
+
+ID_ORDONNANCE TOTAL
+------------- ----------
+           18       6200
+           43       6200
+
+2 rows selected.
+
+--- Q5 — TABLE() unnest (ordonnance 1) ---
+SELECT l.NOM_MEDICAMENT, l.POSOLOGIE, l.QUANTITE, l.PRIX_UNITAIRE
+FROM ORDONNANCE_OBJ o, TABLE(o.LIGNES) l
+WHERE o.ID_ORDONNANCE = 1;
+
+NOM_MEDICAMENT      POSOLOGIE                          QUANTITE PRIX_UNITAIRE
+------------------- --------------------------------- ---------- -------------
+Ibuprofene          Selon besoin sans depasser 3 prises        3           180
+Omeprazole          1 comprime matin et soir                   5           170
+
+2 rows selected.
+
+--- Q6 — Aggregation over nested collection ---
+SELECT l.NOM_MEDICAMENT, SUM(l.QUANTITE) AS QTE_TOTALE
+FROM ORDONNANCE_OBJ o, TABLE(o.LIGNES) l
+GROUP BY l.NOM_MEDICAMENT ORDER BY QTE_TOTALE DESC;
+
+NOM_MEDICAMENT          QTE_TOTALE
+----------------------- ----------
+Omeprazole                      24
+Amoxicilline                    20
+Heparine                        18
+Levothyroxine                   17
+Furosemide                      16
+Insuline rapide                 16
+Larmes artificielles            16
+Ceftriaxone                     16
+Paracetamol                     16
+Amlodipine                      16
+Collyre antibiotique             8
+Ibuprofene                       8
+Diclofenac                       8
+Prednisone                       8
+Losartan                         8
+Atorvastatine                    6
+Morphine                         6
+Salbutamol                       6
+Azithromycine                    6
+Vitamine D                       6
+Metformine                       4
+Cetirizine                       4
+Solution saline                  4
+Fer                              4
+Clopidogrel                      2
+
+25 rows selected.
+
+--- Q7 — TREAT to access subtype attribute ---
+SELECT p.NOM, p.PRENOM, TREAT(VALUE(p) AS MEDECIN_T).SPECIALITE AS SPECIALITE
+FROM MEDECIN_OBJ p
+WHERE TREAT(VALUE(p) AS MEDECIN_T).SPECIALITE IS NOT NULL;
+
+NOM           PRENOM         SPECIALITE
+------------- ---------- ------------------------------------------------------
+Belaid        Samira         Cardiologie
+Mansour       Nabil          Medecine interne
+Haddouche     Leila          Pediatrie
+Bekhti        Mourad         Chirurgie generale
+Khellaf       Amina          Gynecologie
+Bouazza       Hakim          Radiologie
+Ghomari       Nawal          Urgences
+Benziane      Farouk         Neurologie
+Talbi         Souad          Dermatologie
+Kara          Djamel         Ophtalmologie
+Saadoun       Malika         Biologie medicale
+Brahim        Rafik          Orthopedie
+Benyelles     Houaria        Pneumologie
+Mokdad        Salim          Nephrologie
+Ziani         Farida         Reanimation
+
+15 rows selected.
+
+--- Q8 — Count of each subtype ---
+SELECT 'PATIENT' AS TYPE, COUNT(*) AS NB FROM PATIENT_OBJ
+UNION ALL SELECT 'MEDECIN', COUNT(*) FROM MEDECIN_OBJ;
+
+TYPE            NB
+------- ----------
+PATIENT         50
+MEDECIN         15
+
+2 rows selected.
+
+--- Q9 — Doctors with 20+ years of service ---
+SELECT p.NOM, p.PRENOM,
+       TRUNC(MONTHS_BETWEEN(SYSDATE,
+         TREAT(VALUE(p) AS MEDECIN_T).DATE_RECRUTEMENT)/12) AS ANNEES_SERVICE
+FROM MEDECIN_OBJ p
+WHERE TRUNC(MONTHS_BETWEEN(SYSDATE,
+        TREAT(VALUE(p) AS MEDECIN_T).DATE_RECRUTEMENT)/12) >= 20
+ORDER BY ANNEES_SERVICE DESC;
+
+NOM           PRENOM         ANNEES_SERVICE
+------------- ---------- --------------
+Belaid        Samira                     30
+Mansour       Nabil                      29
+Haddouche     Leila                      28
+Bekhti        Mourad                     27
+Khellaf       Amina                      23
+Talbi         Souad                      22
+Kara          Djamel                     21
+Bouazza       Hakim                      20
+
+8 rows selected.
+
+--- Q10 — Top 5 most expensive ordonnances ---
+SELECT * FROM (
+    SELECT o.ID_ORDONNANCE, o.ID_CONSULTATION,
+           CARDINALITY(o.LIGNES) AS NB_LIGNES, o.total_cost() AS TOTAL
+    FROM ORDONNANCE_OBJ o ORDER BY o.total_cost() DESC
+) WHERE ROWNUM <= 5;
+
+ID_ORDONNANCE ID_CONSULTATION NB_LIGNES      TOTAL
+------------- --------------- ---------- ----------
+           18              18          2       6200
+           43              43          2       6200
+            8               8          3       4840
+           33              33          2       4640
+            6               6          2       3790
+
+5 rows selected.
+
+================================================================================
+END OF LOT 2 EXECUTION LOG
+================================================================================
