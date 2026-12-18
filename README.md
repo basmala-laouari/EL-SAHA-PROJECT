@@ -5,7 +5,7 @@
 [![VirtualBox](https://img.shields.io/badge/Virtualization-VirtualBox-blueviolet)](https://www.virtualbox.org/)
 [![SQL](https://img.shields.io/badge/SQL-SQL3%20(Object--Relational)-informational)](#)
 [![License](https://img.shields.io/badge/License-Academic-lightgrey)](#license)
-[![Extra Drive](https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQEmm8TBnIAclZ7qsQsU5TiVvy47SvTAVaE_IsTLkpFvg&s)](https://drive.google.com/drive/folders/1ZdPsfOXagV7sjsMEm394koQ8bc92GydC?usp=drive_link)
+[![Extra Drive](https://img.shields.io/badge/Extra_Drive-Google_Drive-blue)](https://drive.google.com/drive/folders/1ZdPsfOXagV7sjsMEm394koQ8bc92GydC?usp=drive_link)
 
 > **A 3-site distributed Oracle database built from a centralized relational schema, demonstrating object-relational modeling, fragmentation, distributed queries, role-based security, and transaction management on Oracle Database 10g.**
 
