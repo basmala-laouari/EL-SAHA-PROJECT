@@ -190,7 +190,7 @@ EL_SAHA/
 │   ├── BDA_ELSAHA_Report.pdf              ← main project report 
 │   ├── Lot2_ObjectRelational.pdf          ← detailed Lot 2 report
 │   ├── Infrastructure_Guide.pdf           ← VM setup, Oracle install, networking
-│   └──drow io file                         
+│   └──drow io file                        ←some explanatory diagrams 
 │
 ├── scripts/
 │   ├── central/                          
@@ -254,8 +254,8 @@ If you already have the three VMs configured and running Oracle 10g:
 
 ```bash
 # 1. Clone this repository
-git clone https://github.com/<your-username>/EL_SAHA.git
-cd EL_SAHA
+git clone https://github.com/basmala-laouari/EL_SAHA-PROJECT.git
+cd EL_SAHA_PROJECT
 
 # 2. Review the infrastructure guide and execution order
 # Open docs/Infrastructure_Guide.pdf
@@ -277,8 +277,8 @@ If you are starting from scratch or restoring from `.dmp` files, see the [Detail
    - Install Oracle Database 10g Enterprise Edition on the base VM, clone twice, and run `nid TARGET=SYS/password DBNAME=NEWNAME` on the clones to guarantee unique DBIDs.
    - Configure `listener.ora` and `tnsnames.ora` across all three nodes (full templates in `docs/Infrastructure_Guide.pdf`).
 3. **Database Restoration (Fast Track) or Script Execution:**
-   - **Option A (Dumps):** Follow `data/README_data.md` to import `el_saha_admin_central.dmp`, `el_saha_admin_soins.dmp`, and `el_saha_admin_labo.dmp` using `imp`.
-   - **Option B (From Scratch):** Execute the SQL scripts in `scripts/central/`, `scripts/soins/`, and `scripts/labo/` following the prefix numbering (`00` through `72`).
+   - **Option A (From Scratch):** Execute the SQL scripts in `scripts/central/`, `scripts/soins/`, and `scripts/labo/` following the prefix numbering (`00` through `72`).
+   - there was initially option B but that was removed due to bugs, problems and risks on the devices(apologies for the mislead).
 
 ---
 
@@ -325,10 +325,10 @@ If you are starting from scratch or restoring from `.dmp` files, see the [Detail
 ---
 
 ## Authors
-- LAOUARI BASMALA
-- **Master I — DATA SCEINCE **  
+- **LAOUARI BASMALA**
+- **Master I — DATA SCEINCE**  
 - **University of Science and Technology Mohamed Boudiaf (USTO-MB)**, Oran, Algeria
-- ** MODULE : ADVANCED DATABASES (BDA) **
+- **MODULE : ADVANCED DATABASES (BDA)**
 
 ---
 
