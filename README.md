@@ -327,9 +327,9 @@ If you are starting from scratch or restoring from `.dmp` files, see the [Detail
 
 ## Authors
 - **LAOUARI BASMALA**
-- **Master I — DATA SCEINCE**  
-- **University of Science and Technology Mohamed Boudiaf (USTO-MB)**, Oran, Algeria
-- **MODULE : ADVANCED DATABASES (BDA)**
+ **Master I — DATA SCEINCE**  
+ **University of Science and Technology Mohamed Boudiaf (USTO-MB)**, Oran, Algeria
+ **MODULE : ADVANCED DATABASES (BDA)**
 
 ---
 
